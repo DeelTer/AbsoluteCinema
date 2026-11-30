@@ -27,7 +27,7 @@ public final class ScreenStorage implements AutoCloseable {
 	/** A screen as stored: placement, settings, and what played. */
 	public record Row(UUID id, String name, String world, double x, double y, double z, float yaw, float pitch,
 	                  float width, float height, float curve, float volume, int radius, boolean loop, String mediaKey,
-	                  long positionMs, String queue, boolean locked, boolean repeatQueue) {
+	                  long positionMs, String queue, boolean locked, boolean repeatQueue, String mirrorOf) {
 	}
 
 	private final Logger logger;
@@ -77,7 +77,7 @@ public final class ScreenStorage implements AutoCloseable {
 					  media_key VARCHAR(100), position_ms BIGINT NOT NULL, queue_text TEXT, curve REAL NOT NULL DEFAULT 0
 					)""");
 			for (String column : new String[]{"curve REAL NOT NULL DEFAULT 0", "locked BOOLEAN NOT NULL DEFAULT FALSE",
-					"repeat_queue BOOLEAN NOT NULL DEFAULT FALSE"}) {
+					"repeat_queue BOOLEAN NOT NULL DEFAULT FALSE", "mirror_of VARCHAR(36)"}) {
 				try {
 					statement.executeUpdate("ALTER TABLE cinema_screens ADD COLUMN " + column);
 				} catch (SQLException ignored) {
@@ -98,7 +98,8 @@ public final class ScreenStorage implements AutoCloseable {
 						result.getFloat("yaw"), result.getFloat("pitch"), result.getFloat("width"),
 						result.getFloat("height"), result.getFloat("curve"), result.getFloat("volume"), result.getInt("radius"),
 						result.getBoolean("loop_media"), result.getString("media_key"), result.getLong("position_ms"),
-						result.getString("queue_text"), result.getBoolean("locked"), result.getBoolean("repeat_queue")));
+						result.getString("queue_text"), result.getBoolean("locked"), result.getBoolean("repeat_queue"),
+						result.getString("mirror_of")));
 			}
 		}
 		return rows;
@@ -113,8 +114,8 @@ public final class ScreenStorage implements AutoCloseable {
 				}
 				try (PreparedStatement insert = connection.prepareStatement("""
 						INSERT INTO cinema_screens (id, name, world, x, y, z, yaw, pitch, width, height, volume,
-					  radius, loop_media, media_key, position_ms, queue_text, curve, locked, repeat_queue)
-					VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""")) {
+					  radius, loop_media, media_key, position_ms, queue_text, curve, locked, repeat_queue, mirror_of)
+					VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""")) {
 					insert.setString(1, row.id().toString());
 					insert.setString(2, row.name());
 					insert.setString(3, row.world());
@@ -134,6 +135,7 @@ public final class ScreenStorage implements AutoCloseable {
 					insert.setFloat(17, row.curve());
 					insert.setBoolean(18, row.locked());
 					insert.setBoolean(19, row.repeatQueue());
+					insert.setString(20, row.mirrorOf());
 					insert.executeUpdate();
 				}
 			} catch (SQLException e) {

@@ -48,7 +48,8 @@ public final class CinemaMenu extends Screen {
 	public CinemaMenu(ServerLink link, ClientScreen target) {
 		super(Component.translatable("absolutecinema.menu.title"));
 		this.link = link;
-		this.target = target;
+		// a mirror's menu controls the screen it mirrors
+		this.target = target == null ? null : ScreenRegistry.INSTANCE.content(target);
 	}
 
 	@Override

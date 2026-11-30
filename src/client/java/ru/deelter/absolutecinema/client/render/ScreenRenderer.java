@@ -59,12 +59,24 @@ public final class ScreenRenderer {
 		double maxDistance = mc.options.getEffectiveRenderDistance() * 16.0 + 32;
 		aimedHandle = Aim.handle(mc, 16);
 		long now = System.nanoTime();
+		// new frames first, for every screen: a mirror in view needs its main screen's picture even if that is not
+		for (ClientScreen screen : ScreenRegistry.INSTANCE.screens()) {
+			MediaPlayer player = screen.player();
+			if (player != null && !player.audioOnly()) {
+				VideoDecoder.Frame frame = player.frame();
+				if (frame != null) {
+					ScreenTextures.upload(screen, frame, player.width(), player.height());
+					player.recycle(frame);
+				}
+			}
+		}
 		for (ClientScreen screen : ScreenRegistry.INSTANCE.screens()) {
 			if (screen.center().distanceToSqr(camera) > maxDistance * maxDistance) {
 				continue;
 			}
-			if (screen.media != null && screen.media.audioOnly() && link.relay() != null) {
-				ScreenTextures.requestCover(screen, link.relay());
+			ClientScreen shown = ScreenRegistry.INSTANCE.content(screen);
+			if (shown.media != null && shown.media.audioOnly() && link.relay() != null) {
+				ScreenTextures.requestCover(shown, link.relay());
 			}
 			poseStack.pushPose();
 			poseStack.translate(screen.info.x() - camera.x, screen.info.y() - camera.y, screen.info.z() - camera.z);
@@ -92,18 +104,12 @@ public final class ScreenRenderer {
 		float w = screen.info.width() / 2F;
 		float h = screen.info.height() / 2F;
 		frame(screen, output, pose);
+		ClientScreen own = screen;
+		// a mirror draws its main screen's picture, timeline and status in its own frame
+		screen = ScreenRegistry.INSTANCE.content(own);
 		label(screen, output, pose, font, w, h);
-		handle(screen, output, pose, h);
-		float curve = screen.info.curve();
-
-		MediaPlayer player = screen.player();
-		if (player != null && !player.audioOnly()) {
-			VideoDecoder.Frame frame = player.frame();
-			if (frame != null) {
-				ScreenTextures.upload(screen, frame, player.width(), player.height());
-				player.recycle(frame);
-			}
-		}
+		handle(own, output, pose, h);
+		float curve = own.info.curve();
 		boolean video = screen.videoTexture != null && screen.media != null && !screen.media.audioOnly()
 				&& screen.phase != Phase.IDLE;
 		if (video) {
@@ -116,7 +122,7 @@ public final class ScreenRenderer {
 				musicCard(screen, output, pose, font, w, h);
 				pose.popPose();
 			} else if (screen.media == null && ClientConfig.get().screenLabels) {
-				text(output, pose, font, Component.literal(screen.info.name()), 0, 0, h * 0.18F, ACCENT, true);
+				text(output, pose, font, Component.literal(own.info.name()), 0, 0, h * 0.18F, ACCENT, true);
 			}
 		}
 		if (screen.media != null && screen.media.live() && screen.phase != Phase.IDLE) {

@@ -308,9 +308,29 @@ public final class ScreenRegistry {
 		}
 	}
 
-	private static double distance(ClientScreen screen, Vec3 eye) {
+	/** How near the screen is, or the nearest of its mirrors: a billboard's back needs the front's picture. */
+	private double distance(ClientScreen screen, Vec3 eye) {
+		double nearest = edgeDistance(screen, eye);
+		for (ClientScreen other : screens.values()) {
+			if (screen.info.id().equals(other.info.mirrorOf())) {
+				nearest = Math.min(nearest, edgeDistance(other, eye));
+			}
+		}
+		return nearest;
+	}
+
+	private static double edgeDistance(ClientScreen screen, Vec3 eye) {
 		return Math.sqrt(screen.center().distanceToSqr(eye))
 				- Math.max(screen.info.width(), screen.info.height()) / 2.0;
+	}
+
+	/** The screen whose picture this one shows: itself, or the one it mirrors when that is known. */
+	public ClientScreen content(ClientScreen screen) {
+		if (screen.info.mirrorOf() == null) {
+			return screen;
+		}
+		ClientScreen main = screens.get(screen.info.mirrorOf());
+		return main == null ? screen : main;
 	}
 
 	private void follow(ClientScreen screen, long serverNow, long localNow) {

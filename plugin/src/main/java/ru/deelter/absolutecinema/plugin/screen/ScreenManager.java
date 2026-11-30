@@ -172,6 +172,13 @@ public final class ScreenManager {
 				screen.setLoop(row.loop());
 				screen.setLocked(row.locked());
 				screen.setRepeatQueue(row.repeatQueue());
+				if (row.mirrorOf() != null && !row.mirrorOf().isBlank()) {
+					try {
+						screen.setMirrorOf(UUID.fromString(row.mirrorOf()));
+					} catch (IllegalArgumentException ignored) {
+						// not an id: plays on its own
+					}
+				}
 				if (row.queue() != null && !row.queue().isBlank()) {
 					screen.getQueue().addAll(List.of(row.queue().split("\n")));
 				}
@@ -204,6 +211,11 @@ public final class ScreenManager {
 	}
 
 	public void remove(CinemaScreen screen) {
+		for (CinemaScreen mirror : List.copyOf(screens.values())) {
+			if (screen.getId().equals(mirror.getMirrorOf())) {
+				unlink(mirror);
+			}
+		}
 		releaseLive(screen);
 		screens.remove(screen.getId());
 		votes.forget(screen.getId());
@@ -240,7 +252,8 @@ public final class ScreenManager {
 				screen.getCurve(), screen.getVolume(), screen.getHearRadius(), screen.isLoop(),
 				screen.getMedia() == null ? null : screen.getMedia().key(),
 				screen.getMedia() == null ? 0 : screen.positionNanos(now) / 1_000_000L,
-				String.join("\n", screen.getQueue()), screen.isLocked(), screen.isRepeatQueue()));
+				String.join("\n", screen.getQueue()), screen.isLocked(), screen.isRepeatQueue(),
+				screen.getMirrorOf() == null ? null : screen.getMirrorOf().toString()));
 	}
 
 	public void saveAll() {
@@ -623,7 +636,7 @@ public final class ScreenManager {
 	}
 
 	public void onControl(Player player, UUID screenId, byte action, long argument) {
-		CinemaScreen screen = screens.get(screenId);
+		CinemaScreen screen = controlled(screens.get(screenId));
 		if (screen == null || !knows(player, screen)) {
 			return;
 		}
@@ -706,7 +719,7 @@ public final class ScreenManager {
 
 	/** A link pasted into the menu. Imports cost the server bandwidth and disk, so players wait between them. */
 	public void onPlay(Player player, UUID screenId, boolean queue, String input) {
-		CinemaScreen screen = screens.get(screenId);
+		CinemaScreen screen = controlled(screens.get(screenId));
 		if (screen == null || !knows(player, screen)) {
 			return;
 		}
@@ -1057,6 +1070,63 @@ public final class ScreenManager {
 		return players;
 	}
 
+	/**
+	 * Makes {@code mirror} show what {@code main} shows. What the mirror played stops; it plays nothing itself, its
+	 * menu controls the main screen.
+	 *
+	 * @return false if the two can't be linked: the same screen, a personal one, or another world
+	 */
+	public boolean link(CinemaScreen mirror, CinemaScreen main) {
+		CinemaScreen root = controlled(main);
+		if (root == mirror || mirror.personal() || root.personal() || !java.util.Objects.equals(mirror.getWorld(),
+				root.getWorld())) {
+			return false;
+		}
+		if (mirror.getMedia() != null) {
+			stop(mirror);
+		}
+		mirror.getQueue().clear();
+		// anything that mirrored this screen now mirrors the root, no chains
+		for (CinemaScreen other : screens.values()) {
+			if (mirror.getId().equals(other.getMirrorOf())) {
+				other.setMirrorOf(root.getId());
+				changed(other);
+			}
+		}
+		mirror.setMirrorOf(root.getId());
+		changed(mirror);
+		return true;
+	}
+
+	public void unlink(CinemaScreen mirror) {
+		if (mirror.getMirrorOf() != null) {
+			mirror.setMirrorOf(null);
+			changed(mirror);
+		}
+	}
+
+	/** The screen whose media this one shows: itself, or the one it mirrors. */
+	public CinemaScreen controlled(CinemaScreen screen) {
+		if (screen == null || screen.getMirrorOf() == null) {
+			return screen;
+		}
+		CinemaScreen main = screens.get(screen.getMirrorOf());
+		return main == null ? screen : main;
+	}
+
+	/** A screen is known to a player who sees it, or who sees a mirror of it: the mirror needs its picture. */
+	private boolean visibleWithMirrors(CinemaScreen screen, Player player) {
+		if (visibleTo(screen, player)) {
+			return true;
+		}
+		for (CinemaScreen other : screens.values()) {
+			if (screen.getId().equals(other.getMirrorOf()) && visibleTo(other, player)) {
+				return true;
+			}
+		}
+		return false;
+	}
+
 	private void refreshKnown(World world) {
 		for (Player player : world.getPlayers()) {
 			Set<UUID> set = known.get(player.getUniqueId());
@@ -1064,7 +1134,7 @@ public final class ScreenManager {
 				continue;
 			}
 			for (CinemaScreen screen : screens.values()) {
-				boolean visible = visibleTo(screen, player);
+				boolean visible = visibleWithMirrors(screen, player);
 				if (visible && set.add(screen.getId())) {
 					sendEverything(player, screen);
 				} else if (!visible && set.remove(screen.getId())) {

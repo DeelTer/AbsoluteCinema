@@ -19,6 +19,10 @@ final class Arguments {
 	}
 
 	static RequiredArgumentBuilder<CommandSourceStack, String> screen(CinemaPlugin plugin) {
+		return screen(plugin, "screen");
+	}
+
+	static RequiredArgumentBuilder<CommandSourceStack, String> screen(CinemaPlugin plugin, String argument) {
 		SuggestionProvider<CommandSourceStack> names = (context, builder) -> {
 			String typed = builder.getRemainingLowerCase();
 			if (HERE.startsWith(typed)) {
@@ -31,7 +35,7 @@ final class Arguments {
 			}
 			return builder.buildFuture();
 		};
-		return Commands.argument("screen", StringArgumentType.word()).suggests(names);
+		return Commands.argument(argument, StringArgumentType.word()).suggests(names);
 	}
 
 	static RequiredArgumentBuilder<CommandSourceStack, String> source(CinemaPlugin plugin) {

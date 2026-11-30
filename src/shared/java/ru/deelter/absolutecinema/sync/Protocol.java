@@ -8,7 +8,7 @@ package ru.deelter.absolutecinema.sync;
 public final class Protocol {
 
 	public static final String CHANNEL = "absolutecinema:main";
-	public static final int VERSION = 3;
+	public static final int VERSION = 4;
 
 	// client -> server
 

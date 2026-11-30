@@ -16,7 +16,7 @@ public final class ProtocolGameTest {
 
 	@GameTest
 	public void recordsRoundTrip(GameTestHelper game) throws Exception {
-		ScreenInfo screen = new ScreenInfo(UUID.randomUUID(), "hall", 1, 64, -3, 90, 0, 4, 2.25F, 30F, 1, 32, null, "", true);
+		ScreenInfo screen = new ScreenInfo(UUID.randomUUID(), "hall", 1, 64, -3, 90, 0, 4, 2.25F, 30F, 1, 32, null, "", true, null);
 		MediaInfo media = new MediaInfo("media/yt-abc.mp4", false, "Title", "Artist", "media/yt-abc.jpg",
 				123_000_000_000L, "YouTube", false);
 		ByteArrayOutputStream bytes = new ByteArrayOutputStream();

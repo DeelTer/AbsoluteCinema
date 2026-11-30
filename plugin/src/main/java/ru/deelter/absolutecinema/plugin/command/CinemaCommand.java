@@ -97,6 +97,9 @@ public final class CinemaCommand {
 				.then(Commands.literal("remove").then(Arguments.screen(plugin).executes(this::remove)))
 				.then(Commands.literal("lock").then(Arguments.screen(plugin)
 						.then(Commands.argument("locked", BoolArgumentType.bool()).executes(this::lock))))
+				.then(Commands.literal("link").then(Arguments.screen(plugin)
+						.then(Arguments.screen(plugin, "main").executes(this::link))))
+				.then(Commands.literal("unlink").then(Arguments.screen(plugin).executes(this::unlink)))
 				.then(Commands.literal("list").executes(this::list))
 				.then(Commands.literal("tp").then(Arguments.screen(plugin).executes(this::teleport)))
 				.then(Commands.literal("move").then(Arguments.screen(plugin).executes(this::move)))
@@ -392,6 +395,35 @@ public final class CinemaCommand {
 		screens().changed(screen);
 		feedback.send(context.getSource().getSender(), "screen-radius", "name", screen.getName(),
 				"radius", String.valueOf(blocks));
+		return Command.SINGLE_SUCCESS;
+	}
+
+	private int link(CommandContext<CommandSourceStack> context) {
+		CinemaScreen mirror = screen(context);
+		if (mirror == null) {
+			return 0;
+		}
+		CommandSender sender = context.getSource().getSender();
+		CinemaScreen main = screens().byName(StringArgumentType.getString(context, "main"));
+		if (main == null) {
+			feedback.send(sender, "screen-not-found", "name", StringArgumentType.getString(context, "main"));
+			return 0;
+		}
+		if (!screens().link(mirror, main)) {
+			feedback.send(sender, "link-failed");
+			return 0;
+		}
+		feedback.send(sender, "linked", "name", mirror.getName(), "main", screens().controlled(mirror).getName());
+		return Command.SINGLE_SUCCESS;
+	}
+
+	private int unlink(CommandContext<CommandSourceStack> context) {
+		CinemaScreen mirror = screen(context);
+		if (mirror == null) {
+			return 0;
+		}
+		screens().unlink(mirror);
+		feedback.send(context.getSource().getSender(), "unlinked", "name", mirror.getName());
 		return Command.SINGLE_SUCCESS;
 	}
 

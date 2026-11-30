@@ -52,6 +52,8 @@ public final class CinemaScreen {
 	private boolean loop;
 	/** Only admins may change what it plays: no votes, no player controls. */
 	private boolean locked;
+	/** The screen this one mirrors, {@code null} if it plays on its own. */
+	private UUID mirrorOf;
 	/** Finished items go back to the end of the queue: a playlist that never ends. */
 	private boolean repeatQueue;
 
@@ -82,7 +84,7 @@ public final class CinemaScreen {
 
 	public ScreenInfo info() {
 		return new ScreenInfo(id, name, x, y, z, yaw, pitch, width, height, curve, volume, hearRadius, owner,
-				ownerName == null ? "" : ownerName, locked);
+				ownerName == null ? "" : ownerName, locked, mirrorOf);
 	}
 
 	public void place(Location center, float yaw, float pitch) {
