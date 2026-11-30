@@ -98,6 +98,12 @@ public final class ServerLink {
 				hellos++;
 				ticksToProbe = HELLO_RETRY_TICKS;
 				send(Protocol.C_HELLO, out -> out.writeInt(Protocol.VERSION));
+			} else if (hellos >= MAX_HELLOS && --ticksToProbe <= 0 && !mismatchShown
+					&& ClientPlayNetworking.canSend(CinemaPayload.TYPE)) {
+				// the server has the plugin's channel but never answered: an older plugin that ignores this version
+				mismatchShown = true;
+				AbsoluteCinema.LOGGER.warn("The server's AbsoluteCinema did not answer protocol {}", Protocol.VERSION);
+				tellPlayer("absolutecinema.version.no_answer");
 			}
 			return;
 		}
@@ -117,8 +123,11 @@ public final class ServerLink {
 					connected = true;
 					probesSent = 0;
 					ticksToProbe = 1;
-				} else {
+				} else if (!mismatchShown) {
+					mismatchShown = true;
 					AbsoluteCinema.LOGGER.warn("The server runs another AbsoluteCinema version, update the mod");
+					// the server says its version: say which side is behind
+					tellPlayer("absolutecinema.version.mismatch");
 				}
 				return;
 			}
@@ -151,12 +160,14 @@ public final class ServerLink {
 						Timeline.read(in));
 				case Protocol.S_QUEUE -> {
 					UUID id = Wire.readUuid(in);
-					int count = Math.clamp(in.readInt(), 0, 100);
+					int revision = in.readInt();
+					int total = Math.clamp(in.readInt(), 0, 1000);
+					int count = Math.clamp(in.readInt(), 0, total);
 					List<String> queue = new ArrayList<>(count);
 					for (int i = 0; i < count; i++) {
 						queue.add(Wire.readString(in));
 					}
-					screens.queue(id, List.copyOf(queue));
+					screens.queue(id, revision, total, List.copyOf(queue));
 				}
 				case Protocol.S_STATUS -> screens.status(Wire.readUuid(in), ScreenStatus.of(in.readByte()),
 						in.readFloat());
@@ -275,7 +286,18 @@ public final class ServerLink {
 		ClientPlayNetworking.send(new CinemaPayload(bytes.toByteArray()));
 	}
 
+	private boolean mismatchShown;
+
+	private static void tellPlayer(String key) {
+		Minecraft mc = Minecraft.getInstance();
+		if (mc.player != null && !key.isEmpty()) {
+			mc.player.sendSystemMessage(net.minecraft.network.chat.Component.translatable(key)
+					.withStyle(net.minecraft.ChatFormatting.RED));
+		}
+	}
+
 	private void reset() {
+		mismatchShown = false;
 		relay = null;
 		connected = false;
 		probesSent = 0;

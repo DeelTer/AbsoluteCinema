@@ -16,11 +16,12 @@ public record CinemaPayload(byte[] data) implements CustomPacketPayload {
 	public static final StreamCodec<RegistryFriendlyByteBuf, CinemaPayload> CODEC = StreamCodec.of(
 			(buffer, payload) -> buffer.writeBytes(payload.data),
 			buffer -> {
-				if (buffer.readableBytes() > 512) {
-                    buffer.skipBytes(buffer.readableBytes());
-                    return new CinemaPayload(new byte[0]);
-                }
-                byte[] data = new byte[buffer.readableBytes()];
+				// a hard cap on what is read: anything bigger is dropped whole, never allocated
+				if (buffer.readableBytes() > Protocol.MAX_SERVER_MESSAGE) {
+					buffer.skipBytes(buffer.readableBytes());
+					return new CinemaPayload(new byte[0]);
+				}
+				byte[] data = new byte[buffer.readableBytes()];
 				buffer.readBytes(data);
 				return new CinemaPayload(data);
 			});

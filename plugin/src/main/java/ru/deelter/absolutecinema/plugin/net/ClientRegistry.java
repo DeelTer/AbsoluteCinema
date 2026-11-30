@@ -35,6 +35,8 @@ public final class ClientRegistry implements PluginMessageListener, Listener {
 
 	private final CinemaPlugin plugin;
 	private final Set<UUID> modded = ConcurrentHashMap.newKeySet();
+	/** Told about a version mismatch this connection already. */
+	private final Set<UUID> mismatched = ConcurrentHashMap.newKeySet();
 	private final Map<UUID, Window> windows = new ConcurrentHashMap<>();
 	private ScreenManager screens;
 
@@ -93,8 +95,8 @@ public final class ClientRegistry implements PluginMessageListener, Listener {
 				case Protocol.C_CREATE -> screens.onCreate(player, in.readByte(), in.readFloat(), in.readFloat(),
 						in.readFloat(), Wire.readString(in), readLink(in));
 				case Protocol.C_PLAY -> screens.onPlay(player, Wire.readUuid(in), in.readBoolean(), readLink(in));
-				case Protocol.C_QUEUE -> screens.onQueue(player, Wire.readUuid(in), in.readByte(), in.readInt(),
-						in.readInt(), Wire.readString(in));
+				case Protocol.C_QUEUE -> screens.onQueue(player, Wire.readUuid(in), in.readInt(), in.readByte(),
+						in.readInt(), in.readInt());
 				default -> {
 					// a newer client
 				}
@@ -108,6 +110,15 @@ public final class ClientRegistry implements PluginMessageListener, Listener {
 		if (version != Protocol.VERSION) {
 			plugin.getSLF4JLogger().info("{} has AbsoluteCinema with protocol {}, the server speaks {}",
 					player.getName(), version, Protocol.VERSION);
+			// say so, once per connection: a newer client reads the answer, every player reads the chat
+			if (mismatched.add(player.getUniqueId())) {
+				sendRaw(player, encode(Protocol.S_HELLO, out -> out.writeInt(Protocol.VERSION)));
+				var message = plugin.getLang().getMessage(version < Protocol.VERSION ? "version-client-old"
+						: "version-server-old", player);
+				if (message != null) {
+					player.sendMessage(message);
+				}
+			}
 			return;
 		}
 		if (!modded.add(player.getUniqueId())) {
@@ -182,6 +193,7 @@ public final class ClientRegistry implements PluginMessageListener, Listener {
 		}
 		windows.remove(id);
 		modded.remove(id);
+		mismatched.remove(id);
 	}
 
 	@EventHandler

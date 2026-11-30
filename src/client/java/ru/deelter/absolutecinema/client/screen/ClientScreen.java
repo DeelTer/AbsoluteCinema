@@ -32,6 +32,9 @@ public final class ClientScreen {
 	public long viewersAt;
 	/** What is queued after the current media, as the server labels it. */
 	public List<String> queue = List.of();
+	/** The server's revision of {@link #queue}, sent back with edits; and how many are queued in all. */
+	public int queueRevision;
+	public int queueTotal;
 	/** Last frame the heads were drawn, for easing. */
 	public long headFrameAt;
 	/** The pause sign: 0 gone, 1 fully shown, eased between; and when it was last drawn. */

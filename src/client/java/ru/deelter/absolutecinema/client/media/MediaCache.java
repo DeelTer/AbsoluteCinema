@@ -46,6 +46,8 @@ public final class MediaCache {
 
 	private static final long MAX_FILE = 8L << 30;
 	private static final int CHUNK_BYTES = 8 << 10;
+	/** cacheMb as a hard cap over every download together. */
+	private final CacheBudget budget = new CacheBudget(() -> (long) ClientConfig.get().cacheMb << 20, this::trim);
 	private final Path folder = FabricLoader.getInstance().getGameDir().resolve("absolutecinema/cache");
 	private final ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor();
 	private final ScheduledExecutorService cleaner = Executors.newSingleThreadScheduledExecutor(
@@ -251,7 +253,7 @@ public final class MediaCache {
 	private void run(Download download) {
 		try {
 			Files.createDirectories(folder);
-			trim();
+			budget.measured(trim());
 			int failures = 0;
 			while (!download.complete && !download.cancelled && failures < 6) {
 				// once full, resume only when a good part of the window is used up: one longer fetch, not one a second
@@ -266,6 +268,15 @@ public final class MediaCache {
 								download.total, why);
 					}
 					Thread.sleep(500);
+					continue;
+				}
+				if (!budget.hasRoom(CHUNK_BYTES)) {
+					// full of what is being watched: wait for room, playback reads the relay meanwhile
+					if (!"the cache is full (cacheMb)".equals(download.pausedWhy)) {
+						download.pausedWhy = "the cache is full (cacheMb)";
+						Debug.log("download {} waits at {} bytes: the cache is full", download.id, download.downloaded);
+					}
+					Thread.sleep(2000);
 					continue;
 				}
 				download.pausedWhy = null;
@@ -312,23 +323,28 @@ public final class MediaCache {
 		}
 		try {
 			int status = connection.getResponseCode();
-			if (status == 200) {
-				have = 0;
-			} else if (status != 206) {
-				throw new IOException("relay answered HTTP " + status);
-			} else {
-				// appended at the end of the part: the answer must start exactly there, or the file gets a gap
+			if (status == 416 && have > 0) {
+				// asked past the end: the part may be whole already (the game stopped before renaming it)
 				String range = connection.getHeaderField("Content-Range");
-				if (range == null || !range.startsWith("bytes " + have + "-")) {
-					throw new IOException("relay answered an unexpected range: " + range);
+				if (range != null && range.strip().equals("bytes */" + have)) {
+					download.total = have;
+					download.downloaded = have;
+					download.complete = true;
+					moveFinished(download);
+					return;
 				}
+				Files.deleteIfExists(download.part);
+				throw new IOException("relay refused the range, starting over");
 			}
-			long length = connection.getContentLengthLong();
-			download.total = length < 0 ? -1 : have + length;
-			if (download.total > MAX_FILE) {
+			ByteRange range = ByteRange.of(status, connection.getHeaderField("Content-Range"),
+					connection.getContentLengthLong(), have);
+			have = range.start();
+			download.total = range.total();
+			if (download.total > MAX_FILE || range.end() >= MAX_FILE) {
 				throw new IOException("file too large");
 			}
 			download.downloaded = have;
+			long received = 0;
 			DownloadPacing.Reader reader = new DownloadPacing.Reader();
 			try (InputStream in = connection.getInputStream();
 			     OutputStream out = Files.newOutputStream(download.part, StandardOpenOption.CREATE,
@@ -337,18 +353,38 @@ public final class MediaCache {
 				byte[] buffer = new byte[CHUNK_BYTES];
 				for (int read; (read = in.read(buffer)) != -1; ) {
 					if (download.cancelled || download.playheadOutOfReach()) return;
-					pace(reader, download, download.downloaded, read);
-					out.write(buffer, 0, read);
-					out.flush();
-					download.downloaded += read;
-					if (download.downloaded > MAX_FILE) {
-						throw new IOException("file too large");
+					if (range.end() >= 0 && received + read > range.length()) {
+						throw new IOException("relay sent more than the range it named");
 					}
+					if (!budget.reserve(read)) {
+						// the cache is full and nothing can be freed: stop here, the loop waits for room
+						download.pausedWhy = "the cache is full (cacheMb)";
+						return;
+					}
+					boolean written = false;
+					try {
+						pace(reader, download, download.downloaded, read);
+						out.write(buffer, 0, read);
+						out.flush();
+						written = true;
+					} finally {
+						if (written) {
+							budget.written(read);
+						} else {
+							budget.cancel(read);
+						}
+					}
+					download.downloaded += read;
+					received += read;
 					if (download.downloaded < download.total && download.downloaded >= download.allowedBytes()) return;
 				}
 			}
-			if (download.total > 0 && download.downloaded < download.total) {
+			if (range.end() >= 0 && received < range.length()) {
 				throw new IOException("download cut short");
+			}
+			if (!ByteRange.complete(download.downloaded, download.total)) {
+				// a shorter range than the rest of the file, all of it arrived: the next fetch goes on from here
+				return;
 			}
 			download.complete = true;
 			Debug.log("download {} complete, {} bytes", download.id, download.total);
@@ -410,6 +446,8 @@ public final class MediaCache {
 					Files.deleteIfExists(file);
 				}
 			}
+			// what is on disk now: deleted files and stopped downloads give their room back
+			budget.measured(trim());
 		} catch (IOException | RuntimeException e) {
 			AbsoluteCinema.LOGGER.debug("Cannot clean media cache", e);
 		}
@@ -428,8 +466,8 @@ public final class MediaCache {
 		return false;
 	}
 
-	/** Deletes what was used longest ago until the folder fits the limit. */
-	private void trim() {
+	/** Deletes what was used longest ago until the folder fits the limit; returns the bytes left. */
+	private long trim() {
 		long limit = (long) ClientConfig.get().cacheMb << 20;
 		try (Stream<Path> files = Files.list(folder)) {
 			var list = files.filter(Files::isRegularFile)
@@ -448,8 +486,10 @@ public final class MediaCache {
 					Files.deleteIfExists(file);
 				}
 			}
+			return used;
 		} catch (IOException e) {
 			AbsoluteCinema.LOGGER.debug("Cannot trim media cache", e);
+			return budget.usedBytes();
 		}
 	}
 

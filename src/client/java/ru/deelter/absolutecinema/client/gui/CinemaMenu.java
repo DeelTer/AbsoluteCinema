@@ -297,14 +297,14 @@ public final class CinemaMenu extends Screen {
 	}
 
 	private void editQueue(UUID id, byte op, int index, int to) {
-		// the label clicked goes along: the server acts only if that is still what stands there
-		String expected = index < target.queue.size() ? target.queue.get(index) : "";
+		// the revision shown goes along: the server acts only if the queue is still the one on screen
+		int revision = target.queueRevision;
 		link.send(Protocol.C_QUEUE, out -> {
 			Wire.writeUuid(out, id);
+			out.writeInt(revision);
 			out.writeByte(op);
 			out.writeInt(index);
 			out.writeInt(to);
-			Wire.writeString(out, expected);
 		});
 	}
 
@@ -329,8 +329,9 @@ public final class CinemaMenu extends Screen {
 			graphics.text(font, Component.literal(font.plainSubstrByWidth(label, textWidth)), queueX,
 					queueY + i * QUEUE_ROW + 6, 0xFFFFFFFF);
 		}
-		if (queue.size() > QUEUE_ROWS) {
-			graphics.text(font, Component.translatable("absolutecinema.menu.queue_more", queue.size() - QUEUE_ROWS),
+		int total = Math.max(target.queueTotal, queue.size());
+		if (total > QUEUE_ROWS) {
+			graphics.text(font, Component.translatable("absolutecinema.menu.queue_more", total - QUEUE_ROWS),
 					queueX, queueY + QUEUE_ROWS * QUEUE_ROW + 6, TEXT);
 		}
 	}
@@ -515,7 +516,7 @@ public final class CinemaMenu extends Screen {
 		ru.deelter.absolutecinema.sync.Timeline t = target.timeline;
 		return target.generation + "|" + target.phase + "|" + t.paused() + "|" + t.loop() + "|"
 				+ (target.solo != null) + "|" + (target.solo != null && target.solo.paused()) + "|"
-				+ (target.media != null) + "|" + target.info.locked() + "|" + link.rights() + "|" + target.queue
+				+ (target.media != null) + "|" + target.info.locked() + "|" + link.rights()  + "|" + target.queueRevision
 				+ "|" + target.info.goneAtNanos() + "|" + target.info.owner();
 	}
 

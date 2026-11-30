@@ -218,6 +218,7 @@ public final class ScreenManager {
 		}
 		releaseLive(screen);
 		queueSent.remove(screen.getId());
+		queueRevision.remove(screen.getId());
 		preloaded.remove(screen.getId());
 		screens.remove(screen.getId());
 		votes.forget(screen.getId());
@@ -689,6 +690,11 @@ public final class ScreenManager {
 			tell(player, "claim-has-own");
 			return;
 		}
+		// whatever the previous owner was loading must not land on the new owner's screen
+		screen.nextTicket();
+		if (screen.getStatus() == ScreenStatus.DOWNLOADING || screen.getStatus() == ScreenStatus.CONVERTING) {
+			setStatus(screen, ScreenStatus.NONE, 0);
+		}
 		windows.remove(screen.getOwner(), screen.getId());
 		screen.setOwner(player.getUniqueId());
 		screen.setOwnerName(player.getName());
@@ -926,24 +932,71 @@ public final class ScreenManager {
 
 	// tick
 
-	/** Screen id to the generation whose next video was already fetched ahead. */
-	private final Map<UUID, String> preloaded = new java.util.HashMap<>();
+	/**
+	 * Fetching the next queued video ahead, per screen: which item, whether it is underway or done, and when a
+	 * failed try may go again. A completion for an item that is no longer next changes nothing.
+	 */
+	private static final class Preload {
+		final String key;
+		boolean inFlight;
+		boolean done;
+		int failures;
+		long retryAtNanos;
+
+		Preload(String key) {
+			this.key = key;
+		}
+	}
+
+	private static final int PRELOAD_TRIES = 4;
+	private final Map<UUID, Preload> preloaded = new java.util.HashMap<>();
 
 	/** Most of the way through: the server fetches the next queued video now, so it starts without a wait. */
 	private void preloadNext(CinemaScreen screen, MediaEntry media, long now) {
 		int percent = plugin.getConfig().getInt("screens.preload-next-percent", 70);
 		String next = screen.getQueue().peekFirst();
 		if (percent <= 0 || percent >= 100 || next == null
-				|| (screen.getGeneration() + "|" + next).equals(preloaded.get(screen.getId()))
 				|| screen.positionNanos(now) < media.durationNanos() / 100 * percent) {
 			return;
 		}
-		// keyed by what is next: reordering the queue fetches the new next one
-		preloaded.put(screen.getId(), screen.getGeneration() + "|" + next);
-		MediaSource source = MediaSource.parse(next, importer.settings().directLinks());
-		if (source != null && !source.live()) {
-			importer.load(source, null).exceptionally(error -> null);
+		String key = screen.getGeneration() + "|" + next;
+		Preload state = preloaded.get(screen.getId());
+		if (state == null || !state.key.equals(key)) {
+			state = new Preload(key);
+			preloaded.put(screen.getId(), state);
 		}
+		if (state.inFlight || state.done || state.failures >= PRELOAD_TRIES || now < state.retryAtNanos) {
+			return;
+		}
+		MediaSource source = MediaSource.parse(next, importer.settings().directLinks());
+		if (source == null || source.live()) {
+			state.done = true;
+			return;
+		}
+		Preload attempt = state;
+		attempt.inFlight = true;
+		UUID id = screen.getId();
+		importer.load(source, null).whenComplete((entry, error) -> Bukkit.getScheduler().runTask(plugin, () -> {
+			attempt.inFlight = false;
+			if (preloaded.get(id) != attempt) {
+				// the queue moved on meanwhile: this result belongs to nobody
+				return;
+			}
+			if (error == null) {
+				attempt.done = true;
+				// the title is known now: show it in the queue
+				CinemaScreen current = screens.get(id);
+				if (current != null) {
+					queueSent.remove(id);
+					syncQueue(current);
+				}
+			} else {
+				attempt.failures++;
+				// 30 s, 60 s, 120 s, then it waits for the switch to try again
+				attempt.retryAtNanos = now() + (30_000_000_000L << Math.min(attempt.failures - 1, 3));
+				logger.debug("Preloading {} failed ({}): {}", next, attempt.failures, error.getMessage());
+			}
+		}));
 	}
 
 	private static boolean youtubePlaylist(String input) {
@@ -1258,65 +1311,82 @@ public final class ScreenManager {
 
 	/** What each screen's players were last told is queued, to tell them only of changes. */
 	private final Map<UUID, List<String>> queueSent = new java.util.HashMap<>();
-
-	/** Tells the screen's players the queue again, after an edit that no longer matched it. */
-	private void syncQueueNow(CinemaScreen screen) {
-		queueSent.remove(screen.getId());
-		syncQueue(screen);
-	}
+	/** Goes up with every change of a screen's queue; edits name the revision they were made on. */
+	private final Map<UUID, Integer> queueRevision = new java.util.HashMap<>();
+	/** Room for the labels in one message, well under {@link Protocol#MAX_SERVER_MESSAGE}. */
+	private static final int QUEUE_MESSAGE_BYTES = 24 * 1024;
+	private static final int QUEUE_LABEL_CHARS = 100;
 
 	private void syncQueue(CinemaScreen screen) {
 		List<String> now = List.copyOf(screen.getQueue());
 		if (!now.equals(queueSent.get(screen.getId()))) {
 			queueSent.put(screen.getId(), now);
+			queueRevision.merge(screen.getId(), 1, Integer::sum);
 			broadcast(screen, queueMessage(screen));
 		}
 	}
 
 	private byte[] queueMessage(CinemaScreen screen) {
 		List<String> items = List.copyOf(screen.getQueue());
+		int revision = queueRevision.getOrDefault(screen.getId(), 0);
+		List<String> labels = new ArrayList<>();
+		int bytes = 0;
+		for (String item : items) {
+			String label = queueLabel(item);
+			// modified UTF-8: up to three bytes a character, two for the length
+			int size = 2 + label.getBytes(java.nio.charset.StandardCharsets.UTF_8).length + label.length();
+			if (bytes + size > QUEUE_MESSAGE_BYTES) {
+				break;
+			}
+			bytes += size;
+			labels.add(label);
+		}
 		return ClientRegistry.encode(Protocol.S_QUEUE, out -> {
 			Wire.writeUuid(out, screen.getId());
+			out.writeInt(revision);
 			out.writeInt(items.size());
-			for (String item : items) {
-				Wire.writeString(out, queueLabel(item));
+			out.writeInt(labels.size());
+			for (String label : labels) {
+				Wire.writeString(out, label);
 			}
 		});
 	}
 
 	/** A queued link as players see it: the title once the server has the video, else the link, shortened. */
 	private String queueLabel(String input) {
+		String label = input.strip().replaceFirst("^https?://(www\\.)?", "");
 		MediaSource source = MediaSource.parse(input, true);
 		if (source != null) {
 			MediaEntry entry = importer.library().find(source.key());
 			if (entry != null && !entry.title().isBlank()) {
-				String label = entry.artist().isBlank() ? entry.title() : entry.title() + " — " + entry.artist();
-				// short enough to cross the wire whole: edits compare it
-				return label.length() > 200 ? label.substring(0, 200) + "…" : label;
+				label = entry.artist().isBlank() ? entry.title() : entry.title() + " — " + entry.artist();
 			}
 		}
-		String label = input.strip().replaceFirst("^https?://(www\\.)?", "");
-		return label.length() > 80 ? label.substring(0, 80) + "…" : label;
+		return label.length() > QUEUE_LABEL_CHARS ? label.substring(0, QUEUE_LABEL_CHARS) + "…" : label;
 	}
 
-	/** A player moves or removes something queued on a screen they control. */
-	public void onQueue(Player player, UUID screenId, byte op, int index, int to, String expected) {
+	/**
+	 * A player moves or removes something queued on a screen they control. Only on the revision they saw: if the
+	 * queue changed since (playback moved on, someone else edited it), nothing happens and they get the list again.
+	 */
+	public void onQueue(Player player, UUID screenId, int revision, byte op, int index, int to) {
 		CinemaScreen screen = controlled(screens.get(screenId));
 		if (screen == null || !knows(player, screen) || !mayControl(player, screen)) {
 			return;
 		}
+		syncQueue(screen);
 		List<String> items = new ArrayList<>(screen.getQueue());
-		// the list may have moved on since the player saw it: act only on the item they clicked
-		if (index < 0 || index >= items.size() || !queueLabel(items.get(index)).equals(expected)) {
-			syncQueueNow(screen);
+		boolean valid = revision == queueRevision.getOrDefault(screen.getId(), 0) && index >= 0
+				&& index < items.size() && (op == Protocol.QUEUE_REMOVE
+				|| op == Protocol.QUEUE_MOVE && to >= 0 && to < items.size() && to != index);
+		if (!valid) {
+			clients.sendRaw(player, queueMessage(screen));
 			return;
 		}
 		if (op == Protocol.QUEUE_REMOVE) {
 			items.remove(index);
-		} else if (op == Protocol.QUEUE_MOVE && to >= 0 && to < items.size()) {
-			items.add(to, items.remove(index));
 		} else {
-			return;
+			items.add(to, items.remove(index));
 		}
 		screen.getQueue().clear();
 		screen.getQueue().addAll(items);

@@ -148,10 +148,12 @@ public final class ScreenRegistry {
 		screen.timeline = timeline;
 	}
 
-	public void queue(UUID id, List<String> queue) {
+	public void queue(UUID id, int revision, int total, List<String> queue) {
 		ClientScreen screen = screens.get(id);
 		if (screen != null) {
 			screen.queue = queue;
+			screen.queueRevision = revision;
+			screen.queueTotal = Math.max(total, queue.size());
 		}
 	}
 

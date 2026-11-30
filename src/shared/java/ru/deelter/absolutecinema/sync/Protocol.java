@@ -8,7 +8,9 @@ package ru.deelter.absolutecinema.sync;
 public final class Protocol {
 
 	public static final String CHANNEL = "absolutecinema:main";
-	public static final int VERSION = 5;
+	public static final int VERSION = 6;
+	/** Largest message the server sends; the client drops anything bigger. Client messages stay far smaller. */
+	public static final int MAX_SERVER_MESSAGE = 32 * 1024;
 
 	// client -> server
 
@@ -28,7 +30,10 @@ public final class Protocol {
 	public static final byte C_CREATE = 0x07;
 	/** Play from the menu: {@code uuid screen, boolean queue, utf source}. */
 	public static final byte C_PLAY = 0x08;
-	/** Edits a screen's queue: {@code uuid screen, byte op (QUEUE_MOVE, QUEUE_REMOVE), int index, int to, string label}. */
+	/**
+	 * Edits a screen's queue: {@code uuid screen, int revision, byte op (QUEUE_MOVE, QUEUE_REMOVE), int index, int to}.
+	 * Applied only if {@code revision} is still the screen's: otherwise the list moved on and is sent again.
+	 */
 	public static final byte C_QUEUE = 0x09;
 
 	// server -> client
@@ -57,7 +62,10 @@ public final class Protocol {
 	public static final byte S_STATUS = 0x4B;
 	/** What the menu may offer: {@code boolean open, admin, control, ownScreens, votes}. */
 	public static final byte S_MENU = 0x4C;
-	/** What is queued on a screen: {@code uuid screen, int count, count x string label}. */
+	/**
+	 * What is queued on a screen: {@code uuid screen, int revision, int total, int count, count x string label}.
+	 * {@code count} may be under {@code total}: the first ones that fit {@link #MAX_SERVER_MESSAGE}.
+	 */
 	public static final byte S_QUEUE = 0x4D;
 
 	public static final byte QUEUE_MOVE = 0;

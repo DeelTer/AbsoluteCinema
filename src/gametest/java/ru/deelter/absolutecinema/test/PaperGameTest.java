@@ -89,6 +89,7 @@ public final class PaperGameTest implements FabricClientGameTest {
 			if (Math.abs(later - paused) > 200_000_000L) {
 				throw new AssertionError("still moving while paused");
 			}
+			queueScenario(context, screen);
 			command(context, "cinema resume e2e");
 			context.waitFor(mc -> screen.phase == Phase.PLAYING, 10 * SECOND);
 
@@ -112,6 +113,15 @@ public final class PaperGameTest implements FabricClientGameTest {
 			context.waitFor(mc -> own.media != null && own.player() != null, 60 * SECOND);
 			context.waitTicks(3 * SECOND);
 			context.takeScreenshot("cinema-4-own");
+
+			step("an older client's hello");
+			// as a protocol 5 mod would greet: the server must refuse it and say so, the link stays as it is
+			context.runOnClient(mc -> AbsoluteCinemaClient.link().send(Protocol.C_HELLO,
+					out -> out.writeInt(Protocol.VERSION - 1)));
+			context.waitTicks(SECOND);
+			if (!AbsoluteCinemaClient.link().isConnected()) {
+				throw new AssertionError("an old hello broke the link");
+			}
 
 			step("remove both");
 			command(context, "cinema screen remove e2e");
@@ -156,6 +166,94 @@ public final class PaperGameTest implements FabricClientGameTest {
 			}
 		}
 		return null;
+	}
+
+	/**
+	 * The queue over the real Paper connection: duplicates, stale and concurrent edits by revision, a reorder, and
+	 * a hundred long Cyrillic entries that only fit the message in part (the client must show the same as Paper).
+	 * Looping is on, so nothing queued here ever starts or gets fetched ahead.
+	 */
+	private static void queueScenario(ClientGameTestContext context, ClientScreen screen) {
+		step("queue: duplicates, stale and concurrent edits");
+		command(context, "cinema loop e2e true");
+		for (int i = 0; i < 3; i++) {
+			enqueue(context, screen, "одинаковое название");
+		}
+		context.waitFor(mc -> screen.queueTotal == 3, 10 * SECOND);
+		int revision = screen.queueRevision;
+		queueEdit(context, screen, revision, Protocol.QUEUE_REMOVE, 1, 0);
+		context.waitFor(mc -> screen.queueTotal == 2, 10 * SECOND);
+		// the same click again, on the revision that is gone now: nothing may change
+		int current = screen.queueRevision;
+		queueEdit(context, screen, revision, Protocol.QUEUE_REMOVE, 0, 0);
+		context.waitTicks(10);
+		if (screen.queueTotal != 2 || screen.queueRevision != current) {
+			throw new AssertionError("a stale edit changed the queue: " + screen.queueTotal);
+		}
+		// two controllers clicking at once on the same revision: only the first one counts
+		queueEdit(context, screen, current, Protocol.QUEUE_REMOVE, 0, 0);
+		queueEdit(context, screen, current, Protocol.QUEUE_REMOVE, 0, 0);
+		context.waitTicks(10);
+		if (screen.queueTotal != 1) {
+			throw new AssertionError("concurrent edits removed " + (2 - screen.queueTotal));
+		}
+		log("duplicates, stale and concurrent edits: ok, revision " + screen.queueRevision);
+
+		step("queue: reorder");
+		enqueue(context, screen, "второй");
+		enqueue(context, screen, "третий");
+		context.waitFor(mc -> screen.queueTotal == 3, 10 * SECOND);
+		queueEdit(context, screen, screen.queueRevision, Protocol.QUEUE_MOVE, 2, 0);
+		context.waitFor(mc -> screen.queue.getFirst().equals("третий"), 10 * SECOND);
+		log("order after moving the last to the top: " + screen.queue);
+		for (int i = 0; i < 3; i++) {
+			int seen = screen.queueRevision;
+			queueEdit(context, screen, seen, Protocol.QUEUE_REMOVE, 0, 0);
+			context.waitFor(mc -> screen.queueRevision != seen, 10 * SECOND);
+		}
+
+		step("queue: a hundred long Cyrillic titles");
+		java.util.List<String> expected = new java.util.ArrayList<>();
+		for (int i = 0; i < 100; i++) {
+			String entry = "Очень длинное русское название ролика номер " + i
+					+ ", чтобы очередь не поместилась в одно маленькое сообщение и пришлось резать";
+			expected.add(entry.length() > 100 ? entry.substring(0, 100) + "…" : entry);
+			enqueue(context, screen, entry);
+			if (i % 10 == 9) {
+				// under the server's limit of messages a second
+				context.waitTicks(8);
+			}
+		}
+		context.waitFor(mc -> screen.queueTotal == 100, 20 * SECOND);
+		java.util.List<String> shown = screen.queue;
+		for (int i = 0; i < shown.size(); i++) {
+			if (!shown.get(i).equals(expected.get(i))) {
+				throw new AssertionError("entry " + i + " differs: " + shown.get(i));
+			}
+		}
+		log("client shows " + shown.size() + " of " + screen.queueTotal + " entries, all as the server labels them");
+		if (shown.size() < 8) {
+			throw new AssertionError("too few entries shown: " + shown.size());
+		}
+	}
+
+	private static void enqueue(ClientGameTestContext context, ClientScreen screen, String text) {
+		context.runOnClient(mc -> AbsoluteCinemaClient.link().send(Protocol.C_PLAY, out -> {
+			Wire.writeUuid(out, screen.id());
+			out.writeBoolean(true);
+			out.writeUTF(text);
+		}));
+	}
+
+	private static void queueEdit(ClientGameTestContext context, ClientScreen screen, int revision, byte op, int index,
+	                              int to) {
+		context.runOnClient(mc -> AbsoluteCinemaClient.link().send(Protocol.C_QUEUE, out -> {
+			Wire.writeUuid(out, screen.id());
+			out.writeInt(revision);
+			out.writeByte(op);
+			out.writeInt(index);
+			out.writeInt(to);
+		}));
 	}
 
 	private static long drift(ClientScreen screen) {

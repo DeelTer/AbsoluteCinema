@@ -15,6 +15,8 @@ messages:
   cached: "<!i><#FFD700>Кино <#C7B9A6>» <#FFD700><title> <#C7B9A6>в кэше"
   failed: "<!i><#EA4B3C>Кино <#C7A6AB>» Не удалось загрузить: <reason>"
   queued: "<!i><#FFD700>Кино <#C7B9A6>» В очереди экрана <#FFD700><name><#C7B9A6>, место <#FFD700><position>"
+  version-client-old: "<!i><#FFD700>Кино <#C7B9A6>» <#EA4B3C>Твой мод AbsoluteCinema старее, чем на сервере: обнови его, чтобы видеть экраны"
+  version-server-old: "<!i><#FFD700>Кино <#C7B9A6>» <#EA4B3C>Твой мод AbsoluteCinema новее плагина на сервере: экраны не заработают, пока версии не совпадут"
   claimed: "<!i><#FFD700>Кино <#C7B9A6>» Теперь это твой экран"
   claim-has-own: "<!i><#FFD700>Кино <#C7B9A6>» <#EA4B3C>У тебя уже есть экран: сначала убери его"
   playlist-loading: "<!i><#FFD700>Кино <#C7B9A6>» Читаю плейлист…"
