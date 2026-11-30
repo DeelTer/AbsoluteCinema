@@ -15,6 +15,8 @@ messages:
   cached: "<!i><#FFD700>Кино <#C7B9A6>» <#FFD700><title> <#C7B9A6>в кэше"
   failed: "<!i><#EA4B3C>Кино <#C7A6AB>» Не удалось загрузить: <reason>"
   queued: "<!i><#FFD700>Кино <#C7B9A6>» В очереди экрана <#FFD700><name><#C7B9A6>, место <#FFD700><position>"
+  playlist-loading: "<!i><#FFD700>Кино <#C7B9A6>» Читаю плейлист…"
+  playlist-queued: "<!i><#FFD700>Кино <#C7B9A6>» Добавлено <#FFD700><count> <#C7B9A6>видео на экран <#FFD700><name>"
   queue-full: "<!i><#EA4B3C>Кино <#C7A6AB>» Очередь заполнена"
   paused: "<!i><#FFD700>Кино <#C7B9A6>» <#FFD700><name> <#C7B9A6>на паузе"
   resumed: "<!i><#FFD700>Кино <#C7B9A6>» <#FFD700><name> <#C7B9A6>играет"

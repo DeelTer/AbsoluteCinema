@@ -29,6 +29,9 @@ screens:
   view-distance: 96
   # After a restart, continue what each screen was playing (true) or leave it paused (false)
   resume-after-restart: true
+  # Once a video is this far through (percent), the server fetches the next one in the queue so it starts at once.
+  # 0 = off
+  preload-next-percent: 70
 
 windows:
   # A personal window can't be placed farther than this from its owner, and is closed at twice this distance

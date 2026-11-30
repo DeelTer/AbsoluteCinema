@@ -1,4 +1,7 @@
 {
+  "absolutecinema.config.preload_distance": "Начинать загрузку в радиусе, блоков",
+  "absolutecinema.menu.screen_volume": "Этот экран: %s%%",
+  "absolutecinema.menu.screen_volume_tip": "Только для тебя и только этот экран. Общая громкость: /cinemaclient volume",
   "absolutecinema.command.reconnect": "Переподключение: FFmpeg и все видео загружаются заново",
   "key.absolutecinema.grab": "Взять своё окно",
   "key.category.absolutecinema.main": "AbsoluteCinema",

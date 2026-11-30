@@ -12,6 +12,8 @@ import java.io.IOException;
 import java.net.URI;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
 import java.nio.file.StandardCopyOption;
 import java.time.Duration;
 import java.util.Comparator;
@@ -76,6 +78,42 @@ public final class MediaImporter implements AutoCloseable {
 	}
 
 	/** @param listener told about progress; with a load already running, it replaces the earlier listener */
+	/**
+	 * The videos of a YouTube playlist, as links one by one, without downloading anything.
+	 *
+	 * @param max at most this many, from the start
+	 */
+	public CompletableFuture<List<String>> playlist(String url, int max) {
+		return CompletableFuture.supplyAsync(() -> {
+			try {
+				List<String> command = new ArrayList<>(tools.requireCommand(Tool.YT_DLP));
+				command.addAll(List.of("--ignore-config", "--no-plugin-dirs", "--no-cache-dir", "--no-colors",
+						"--no-warnings", "--flat-playlist", "--playlist-end", Integer.toString(max), "--print", "id"));
+				if (!settings.proxy().isBlank()) {
+					command.addAll(List.of("--proxy", settings.proxy()));
+				}
+				if (!settings.cookiesFile().isBlank() && Files.isRegularFile(Path.of(settings.cookiesFile()))) {
+					command.addAll(List.of("--cookies", settings.cookiesFile()));
+				}
+				command.add("--");
+				command.add(url);
+				List<String> links = java.util.Collections.synchronizedList(new ArrayList<>());
+				Processes.Result result = Processes.run(command, 120, line -> {
+					String id = line.strip();
+					if (id.matches("[A-Za-z0-9_-]{11}")) {
+						links.add("https://youtu.be/" + id);
+					}
+				});
+				if (links.isEmpty()) {
+					throw new IOException(result.tail().isBlank() ? "the playlist is empty or private" : result.tail());
+				}
+				return List.copyOf(links);
+			} catch (IOException e) {
+				throw new CompletionException(e);
+			}
+		}, executor);
+	}
+
 	public CompletableFuture<MediaEntry> load(MediaSource source, Listener listener) {
 		MediaEntry cached = library.find(source.key());
 		if (cached != null) {

@@ -160,6 +160,7 @@ public final class ScreenRegistry {
 		ClientScreen screen = screens.get(id);
 		if (screen != null && screen.generation == generation) {
 			screen.viewers = viewers;
+			screen.viewersAt = System.nanoTime();
 		}
 	}
 
@@ -269,7 +270,7 @@ public final class ScreenRegistry {
 			}
 			double distance = distance(screen, eye);
 			// preload as soon as the screen is anywhere near
-			if (screen.download == null && distance <= config.playDistance * 2.0) {
+			if (screen.download == null && distance <= Math.max(config.preloadDistance, 8)) {
 				// a live stream is not downloaded: the player reads the relay's playlist
 				screen.download = screen.media.live() ? MediaCache.INSTANCE.live(relay.resolve(screen.media.file()))
 						: MediaCache.INSTANCE.acquire(relay.resolve(screen.media.file()), screen.media.durationNanos());
@@ -328,7 +329,8 @@ public final class ScreenRegistry {
 
 	private void volume(ClientScreen screen, Vec3 eye, float master, ClientConfig config) {
 		ScreenInfo info = screen.info;
-		float base = master * info.volume() * config.volume / 100F;
+		float base = master * info.volume() * config.volume / 100F
+				* config.screenVolumes.getOrDefault(info.id().toString(), 100) / 100F;
 		double distance = Math.sqrt(screen.center().distanceToSqr(eye));
 		float reference = Math.max(1F, Math.max(info.width(), info.height()) / 2F);
 		if (config.spatialAudio) {

@@ -333,31 +333,63 @@ public final class ScreenRenderer {
 			quad(output, pose, white, -w, centerY - thick / 2F, -w + 2 * w * share, centerY + thick / 2F, LIFT * 2,
 					ACCENT, false);
 			java.util.UUID self = mc.player.getUUID();
-			// heads that would cover each other stack up in rows; each gets its own depth so none flicker
 			float selfX = -w + 2 * w * share;
+			long nowNanos = System.nanoTime();
+			float frame = screen.headFrameAt == 0 ? 0F : Math.min(0.1F, (nowNanos - screen.headFrameAt) / 1e9F);
+			screen.headFrameAt = nowNanos;
+			// positions come a few times a second: move each head on by the time since, and ease it there
+			long since = screen.viewersAt == 0 ? 0 : nowNanos - screen.viewersAt;
+			float ease = Math.min(1F, frame * 8F);
+			java.util.Set<java.util.UUID> present = new java.util.HashSet<>();
+			// heads that would cover each other stack two high, the rest show as "+N"; each has its own depth
 			java.util.List<float[]> placed = new java.util.ArrayList<>();
-			placed.add(new float[]{selfX, 0});
+			placed.add(new float[]{selfX, 0, 0});
 			int layer = 1;
 			for (ClientScreen.Viewer viewer : screen.viewers) {
 				if (viewer.player().equals(self)) {
 					continue;
 				}
-				float x = -w + 2 * w * Math.clamp((float) viewer.positionNanos() / duration, 0F, 1F);
-				int row = 0;
-				for (boolean taken = true; taken && row < 6; ) {
-					taken = false;
+				present.add(viewer.player());
+				long at = viewer.positionNanos() + (screen.phase == Phase.PLAYING && viewer.ready() ? since : 0);
+				float target = -w + 2 * w * Math.clamp((float) at / duration, 0F, 1F);
+				Float shown = screen.headShown.get(viewer.player());
+				float x = shown == null || Math.abs(shown - target) > w * 0.5F ? target : shown + (target - shown) * ease;
+				screen.headShown.put(viewer.player(), x);
+				int row = -1;
+				for (int candidate = 0; candidate < 2 && row < 0; candidate++) {
+					boolean taken = false;
 					for (float[] other : placed) {
-						if (other[1] == row && Math.abs(other[0] - x) < head * 1.1F) {
+						if (other[1] == candidate && Math.abs(other[0] - x) < head * 1.1F) {
 							taken = true;
-							row++;
 							break;
 						}
 					}
+					if (!taken) {
+						row = candidate;
+					}
 				}
-				placed.add(new float[]{x, row});
-				boolean late = own - viewer.positionNanos() > 2_000_000_000L && screen.phase == Phase.PLAYING;
+				if (row < 0) {
+					float[] nearest = placed.getFirst();
+					for (float[] other : placed) {
+						if (other[1] == 1 && Math.abs(other[0] - x) < Math.abs(nearest[0] - x)) {
+							nearest = other;
+						}
+					}
+					nearest[2]++;
+					continue;
+				}
+				placed.add(new float[]{x, row, 0});
+				boolean late = own - at > 2_000_000_000L && screen.phase == Phase.PLAYING;
 				face(output, pose, viewer.player(), x, centerY - row * head * 1.2F, head, late ? ERROR : 0,
 						!viewer.ready(), layer++);
+			}
+			screen.headShown.keySet().retainAll(present);
+			float badge = head * 0.5F;
+			for (float[] spot : placed) {
+				if (spot[2] > 0) {
+					textLeftAligned(output, pose, font, "+" + (int) spot[2], spot[0] + head * 0.6F,
+							centerY - spot[1] * head * 1.2F - badge / 2F, badge, TEXT, w);
+				}
 			}
 			face(output, pose, self, selfX, centerY, head * 1.15F, ACCENT, false, layer);
 			textLeftAligned(output, pose, font, time(own) + " / " + time(duration), -w, textY, textSize, TEXT, w);

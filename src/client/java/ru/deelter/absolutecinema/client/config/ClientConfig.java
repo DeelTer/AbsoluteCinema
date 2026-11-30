@@ -35,6 +35,10 @@ public final class ClientConfig {
 	public int fps = 30;
 	/** Screens farther than this are not played (their sound would be silent anyway). */
 	public int playDistance = 64;
+	/** How near a screen must be before its media starts downloading, blocks. */
+	public int preloadDistance = 24;
+	/** Volume of single screens, percent by screen id; a friend's loud screen can be turned down alone. */
+	public java.util.Map<String, Integer> screenVolumes = new java.util.HashMap<>();
 	/** Sound comes from the screen's place instead of from everywhere. */
 	public boolean spatialAudio = true;
 	public TimelineMode timeline = TimelineMode.LOOKING;
@@ -139,6 +143,11 @@ public final class ClientConfig {
 		}
 		fps = Math.clamp(fps, 10, 60);
 		playDistance = Math.clamp(playDistance, 8, 256);
+		preloadDistance = Math.clamp(preloadDistance, 8, 256);
+		if (screenVolumes == null) {
+			screenVolumes = new java.util.HashMap<>();
+		}
+		screenVolumes.replaceAll((id, percent) -> Math.clamp(percent, 0, 200));
 		readySeconds = Math.clamp(readySeconds, 1, 120);
 		cacheMb = Math.clamp(cacheMb, 256, 65536);
 		cacheKeepMinutes = Math.clamp(cacheKeepMinutes, 1, 10080);

@@ -33,6 +33,8 @@ final class ConfigScreen {
 				.setDefaultValue(defaults.fps).setSaveConsumer(v -> config.fps = v).build());
 		playback.addEntry(entry.startIntSlider(text("play_distance"), config.playDistance, 8, 256)
 				.setDefaultValue(defaults.playDistance).setSaveConsumer(v -> config.playDistance = v).build());
+		playback.addEntry(entry.startIntSlider(text("preload_distance"), config.preloadDistance, 8, 256)
+				.setDefaultValue(defaults.preloadDistance).setSaveConsumer(v -> config.preloadDistance = v).build());
 		playback.addEntry(entry.startBooleanToggle(text("spatial_audio"), config.spatialAudio)
 				.setDefaultValue(defaults.spatialAudio).setTooltip(tip("spatial_audio"))
 				.setSaveConsumer(v -> config.spatialAudio = v).build());

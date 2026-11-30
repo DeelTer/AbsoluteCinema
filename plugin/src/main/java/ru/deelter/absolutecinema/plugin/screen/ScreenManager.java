@@ -518,9 +518,16 @@ public final class ScreenManager {
 		Location eye = player.getEyeLocation();
 		Vector look = eye.getDirection().normalize();
 		double distance = Math.clamp(width * 1.2, 1.5, settings.windowMaxDistance() - 1.0);
-		window.place(eye.clone().add(look.multiply(distance)), eye.getYaw() + 180F, -eye.getPitch());
+		float clampedHeight = Math.clamp(height, ScreenInfo.MIN_SIZE, settings.windowMaxWidth());
+		Location center = eye.clone().add(look.multiply(distance));
+		// the handle hangs under the picture: lift the window until it is out of the ground, or it can't be grabbed
+		double under = clampedHeight / 2.0 + 0.6;
+		for (int step = 0; step < 16 && center.clone().subtract(0, under, 0).getBlock().isSolid(); step++) {
+			center.add(0, 0.25, 0);
+		}
+		window.place(center, eye.getYaw() + 180F, -eye.getPitch());
 		window.setWidth(Math.clamp(width, ScreenInfo.MIN_SIZE, settings.windowMaxWidth()));
-		window.setHeight(Math.clamp(height, ScreenInfo.MIN_SIZE, settings.windowMaxWidth()));
+		window.setHeight(clampedHeight);
 		window.setCurve(ScreenInfo.clampCurve(curve));
 		window.setOwnerSeenNanos(now());
 		if (fresh) {
@@ -723,6 +730,35 @@ public final class ScreenManager {
 					String.valueOf((settings.importCooldownNanos() - (now - last)) / 1_000_000_000L + 1));
 			return;
 		}
+		if (youtubePlaylist(input)) {
+			lastImport.put(player.getUniqueId(), now);
+			tell(player, "playlist-loading");
+			importer.playlist(input.strip(), 100).whenComplete((found, error) -> Bukkit.getScheduler().runTask(plugin,
+					() -> {
+						if (!screens.containsKey(screen.getId())) {
+							return;
+						}
+						if (error != null) {
+							Throwable cause = error.getCause() != null ? error.getCause() : error;
+							tell(player, "failed", "reason", cause.getMessage() == null ? "?" : cause.getMessage());
+							return;
+						}
+						List<String> take = found.subList(0, Math.min(found.size(),
+								Math.max(0, 100 - screen.getQueue().size())));
+						if (!queue || screen.getMedia() == null) {
+							// play now: the playlist goes in front of what was queued, and its first video starts
+							for (int i = take.size() - 1; i >= 0; i--) {
+								screen.getQueue().addFirst(take.get(i));
+							}
+							skip(screen);
+						} else {
+							screen.getQueue().addAll(take);
+						}
+						save(screen);
+						tell(player, "playlist-queued", "count", String.valueOf(take.size()), "name", screen.getName());
+					}));
+			return;
+		}
 		boolean links = importer.settings().directLinks()
 				&& (!screen.personal() || player.hasPermission("absolutecinema.window.links"));
 		MediaSource source = MediaSource.parse(input, links);
@@ -842,6 +878,36 @@ public final class ScreenManager {
 
 	// tick
 
+	/** Screen id to the generation whose next video was already fetched ahead. */
+	private final Map<UUID, Integer> preloaded = new java.util.HashMap<>();
+
+	/** Most of the way through: the server fetches the next queued video now, so it starts without a wait. */
+	private void preloadNext(CinemaScreen screen, MediaEntry media, long now) {
+		int percent = plugin.getConfig().getInt("screens.preload-next-percent", 70);
+		String next = screen.getQueue().peekFirst();
+		if (percent <= 0 || percent >= 100 || next == null
+				|| Integer.valueOf(screen.getGeneration()).equals(preloaded.get(screen.getId()))
+				|| screen.positionNanos(now) < media.durationNanos() / 100 * percent) {
+			return;
+		}
+		preloaded.put(screen.getId(), screen.getGeneration());
+		MediaSource source = MediaSource.parse(next, importer.settings().directLinks());
+		if (source != null && !source.live()) {
+			importer.load(source, null).exceptionally(error -> null);
+		}
+	}
+
+	private static boolean youtubePlaylist(String input) {
+		try {
+			java.net.URI uri = java.net.URI.create(input.strip());
+			String host = uri.getHost() == null ? "" : uri.getHost().toLowerCase(java.util.Locale.ROOT);
+			return (host.equals("youtube.com") || host.endsWith(".youtube.com")) && "/playlist".equals(uri.getPath())
+					&& uri.getRawQuery() != null && uri.getRawQuery().contains("list=");
+		} catch (IllegalArgumentException e) {
+			return false;
+		}
+	}
+
 	public void tick() {
 		ticks++;
 		long now = now();
@@ -903,6 +969,7 @@ public final class ScreenManager {
 		if (media == null || screen.isLoop() || media.durationNanos() <= 0) {
 			return;
 		}
+		preloadNext(screen, media, now);
 		if (screen.positionNanos(now) >= media.durationNanos()) {
 			// ENDED first: the next media loads asynchronously and this must not fire again meanwhile
 			screen.setTimeline(Timeline.paused(media.durationNanos(), now, media.durationNanos(), false));

@@ -1,4 +1,7 @@
 {
+  "absolutecinema.config.preload_distance": "Start loading within, blocks",
+  "absolutecinema.menu.screen_volume": "This screen: %s%%",
+  "absolutecinema.menu.screen_volume_tip": "Only for you and only this screen. Overall volume: /cinemaclient volume",
   "absolutecinema.command.reconnect": "Reconnecting: FFmpeg and every video start over",
   "key.absolutecinema.grab": "Grab your window",
   "key.category.absolutecinema.main": "AbsoluteCinema",
