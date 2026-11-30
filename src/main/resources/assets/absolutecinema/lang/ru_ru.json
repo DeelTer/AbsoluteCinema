@@ -1,4 +1,8 @@
 {
+  "absolutecinema.menu.glow.off": "Подсветка от звука: выкл",
+  "absolutecinema.menu.glow.glow": "Подсветка от звука: вкл",
+  "absolutecinema.menu.glow.pulse": "Подсветка от звука: с прыжками",
+  "absolutecinema.menu.glow_tip": "Свет вокруг играющего экрана цвета картинки, в такт громкости. Только у тебя",
   "absolutecinema.menu.sound_spatial": "Звук: от экрана",
   "absolutecinema.menu.sound_stereo": "Звук: стерео",
   "absolutecinema.version.mismatch": "AbsoluteCinema: на сервере другая версия плагина. Обнови мод или попроси админа обновить плагин.",

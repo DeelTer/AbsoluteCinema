@@ -27,7 +27,51 @@ public final class ScreenTextures {
 	}
 
 	/** Copies a decoded frame into the screen's texture, making the texture on first use. */
+	/**
+	 * The picture's colour for the glow: 24 points on a grid, black bars skipped, a little more saturated. A few
+	 * reads per frame, eased over time so cuts don't flash.
+	 */
+	private static void sampleColor(ClientScreen screen, java.nio.ByteBuffer pixels, int width, int height) {
+		if (width <= 0 || height <= 0 || pixels.capacity() < width * height * 4) {
+			return;
+		}
+		float r = 0, g = 0, b = 0;
+		int count = 0;
+		for (int gy = 1; gy <= 4; gy++) {
+			for (int gx = 1; gx <= 6; gx++) {
+				int x = width * gx / 7;
+				int y = height * gy / 5;
+				int at = (y * width + x) * 4;
+				int pr = pixels.get(at) & 0xFF;
+				int pg = pixels.get(at + 1) & 0xFF;
+				int pb = pixels.get(at + 2) & 0xFF;
+				if (pr + pg + pb < 30) {
+					continue;
+				}
+				r += pr;
+				g += pg;
+				b += pb;
+				count++;
+			}
+		}
+		if (count == 0) {
+			return;
+		}
+		r /= count;
+		g /= count;
+		b /= count;
+		float mean = (r + g + b) / 3F;
+		r = Math.clamp(mean + (r - mean) * 1.6F, 0F, 255F);
+		g = Math.clamp(mean + (g - mean) * 1.6F, 0F, 255F);
+		b = Math.clamp(mean + (b - mean) * 1.6F, 0F, 255F);
+		float[] c = screen.glowColor;
+		c[0] += (r / 255F - c[0]) * 0.1F;
+		c[1] += (g / 255F - c[1]) * 0.1F;
+		c[2] += (b / 255F - c[2]) * 0.1F;
+	}
+
 	public static void upload(ClientScreen screen, VideoDecoder.Frame frame, int width, int height) {
+		sampleColor(screen, frame.pixels(), width, height);
 		Minecraft mc = Minecraft.getInstance();
 		DynamicTexture texture = null;
 		if (screen.videoTexture != null) {

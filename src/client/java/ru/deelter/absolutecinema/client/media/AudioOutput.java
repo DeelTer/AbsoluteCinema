@@ -69,6 +69,46 @@ final class AudioOutput implements AutoCloseable {
 		thread = Thread.ofPlatform().daemon().name("cinema-audio").priority(Thread.MAX_PRIORITY - 1).start(this::run);
 	}
 
+	/** Loudness of each chunk handed to OpenAL, by the frame it starts at: read back as it is heard. */
+	private static final int LEVELS = 128;
+	private final long[] levelFrames = new long[LEVELS];
+	private final float[] levels = new float[LEVELS];
+	private int levelHead;
+	private long framesQueued;
+
+	private void loudness(byte[] chunk, int frames) {
+		long sum = 0;
+		int samples = frames * channels;
+		// little-endian 16 bit, every other sample is plenty for a level
+		for (int i = 0; i + 1 < samples * 2; i += 4) {
+			int sample = (short) ((chunk[i] & 0xFF) | chunk[i + 1] << 8);
+			sum += (long) sample * sample;
+		}
+		double rms = Math.sqrt(sum / Math.max(1.0, samples / 2.0)) / 32768.0;
+		synchronized (levels) {
+			levelFrames[levelHead] = framesQueued;
+			levels[levelHead] = (float) rms;
+			levelHead = (levelHead + 1) % LEVELS;
+		}
+		framesQueued += frames;
+	}
+
+	/** How loud what plays right now is, 0..1. */
+	public float level() {
+		long now = playedFrames;
+		float best = 0F;
+		long bestFrame = Long.MIN_VALUE;
+		synchronized (levels) {
+			for (int i = 0; i < LEVELS; i++) {
+				if (levelFrames[i] <= now && levelFrames[i] > bestFrame) {
+					bestFrame = levelFrames[i];
+					best = levels[i];
+				}
+			}
+		}
+		return Math.min(1F, best * 3.5F);
+	}
+
 	private void run() {
 		int source = 0;
 		int[] buffers = new int[BUFFERS];
@@ -106,6 +146,7 @@ final class AudioOutput implements AutoCloseable {
 						eof = true;
 						break;
 					}
+					loudness(chunk, frames);
 					int buffer = idle.removeLast();
 					pcm.clear();
 					pcm.put(chunk, 0, frames * channels * 2).flip();

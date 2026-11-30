@@ -86,7 +86,8 @@ public final class PaperGameTest implements FabricClientGameTest {
 				long drift = context.computeOnClient(mc -> drift(screen));
 				log("drift " + drift / 1_000_000 + " ms, download "
 						+ Math.round(screen.download().progress() * 100) + "%, rtt "
-						+ AbsoluteCinemaClient.link().clock().rttNanos() / 1_000_000 + " ms");
+						+ AbsoluteCinemaClient.link().clock().rttNanos() / 1_000_000 + " ms, sound level "
+						+ Math.round(screen.player().level() * 100) + "%, glow " + Math.round(screen.glowLevel * 100) + "%");
 				worst = Math.max(worst, Math.abs(drift));
 			}
 			if (worst > 400_000_000L) {
@@ -246,6 +247,11 @@ public final class PaperGameTest implements FabricClientGameTest {
 			context.waitFor(mc -> screen.queueRevision != seen, 10 * SECOND);
 		}
 
+		playlistScenario(context, screen, "YouTube mix",
+				"https://www.youtube.com/watch?v=6Wvda9AkDnM&list=RD6Wvda9AkDnM&start_radio=1");
+		playlistScenario(context, screen, "SoundCloud set",
+				"https://soundcloud.com/taimskvier-scmusic/sets/molodost-154520697?si=112022986a694a42895fcbfa9cae7946");
+
 		step("queue: a hundred long Cyrillic titles");
 		java.util.List<String> expected = new java.util.ArrayList<>();
 		for (int i = 0; i < 100; i++) {
@@ -268,6 +274,24 @@ public final class PaperGameTest implements FabricClientGameTest {
 		log("client shows " + shown.size() + " of " + screen.queueTotal + " entries, all as the server labels them");
 		if (shown.size() < 8) {
 			throw new AssertionError("too few entries shown: " + shown.size());
+		}
+	}
+
+	/** A playlist link queues its videos, labelled with their titles at once; then the queue is emptied again. */
+	private static void playlistScenario(ClientGameTestContext context, ClientScreen screen, String name, String link) {
+		step("queue: " + name);
+		enqueue(context, screen, link);
+		context.waitFor(mc -> screen.queueTotal >= 3, 120 * SECOND);
+		context.waitTicks(10);
+		String first = screen.queue.getFirst();
+		log(name + ": " + screen.queueTotal + " queued, first \"" + first + "\"");
+		if (first.contains(".com/") || first.startsWith("youtu.be")) {
+			throw new AssertionError(name + " queued links without titles: " + first);
+		}
+		for (int i = 0; i < 120 && screen.queueTotal > 0; i++) {
+			int seen = screen.queueRevision;
+			queueEdit(context, screen, seen, Protocol.QUEUE_REMOVE, 0, 0);
+			context.waitFor(mc -> screen.queueRevision != seen, 10 * SECOND);
 		}
 	}
 

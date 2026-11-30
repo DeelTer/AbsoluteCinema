@@ -83,12 +83,67 @@ public final class MediaImporter implements AutoCloseable {
 	 *
 	 * @param max at most this many, from the start
 	 */
+	/** Titles of videos seen in playlists, by link: the queue shows them before anything is downloaded. */
+	private final Map<String, String> playlistTitles = java.util.Collections.synchronizedMap(
+			new java.util.LinkedHashMap<>(256, 0.75F, true) {
+				@Override
+				protected boolean removeEldestEntry(Map.Entry<String, String> eldest) {
+					return size() > 5000;
+				}
+			});
+
+	/** "zhest 1" from ".../zhest-1": what a list without titles (SoundCloud) still says about a track. */
+	static String nameFromLink(String link) {
+		String path = java.net.URI.create(link).getPath();
+		if (path == null || path.isBlank()) {
+			return "";
+		}
+		String last = path.replaceAll("/+$", "");
+		last = last.substring(last.lastIndexOf('/') + 1);
+		return java.net.URLDecoder.decode(last, java.nio.charset.StandardCharsets.UTF_8).replace('-', ' ')
+				.replace('_', ' ').strip();
+	}
+
+	/** The title a playlist gave this link, or null. */
+	public String playlistTitle(String link) {
+		return playlistTitles.get(link);
+	}
+
+	/**
+	 * Whether a link names a list rather than one video: a YouTube playlist or mix ({@code list=}, also on a watch
+	 * link), a SoundCloud set or album, a Yandex Music album or playlist.
+	 */
+	public static boolean isPlaylist(String input) {
+		try {
+			java.net.URI uri = java.net.URI.create(input.strip());
+			String host = uri.getHost() == null ? "" : uri.getHost().toLowerCase(java.util.Locale.ROOT);
+			String path = uri.getPath() == null ? "" : uri.getPath();
+			String query = uri.getRawQuery() == null ? "" : uri.getRawQuery();
+			if (host.equals("youtube.com") || host.endsWith(".youtube.com")) {
+				return (path.equals("/playlist") || path.equals("/watch"))
+						&& java.util.Arrays.stream(query.split("&")).anyMatch(p -> p.startsWith("list=") && p.length() > 5);
+			}
+			if (host.equals("soundcloud.com") || host.equals("m.soundcloud.com")) {
+				return path.matches("/[^/]+/sets/[^/]+/?");
+			}
+			if (host.startsWith("music.yandex.")) {
+				return path.matches("/album/\\d+/?") || path.matches("/users/[^/]+/playlists/\\d+/?");
+			}
+			return false;
+		} catch (IllegalArgumentException e) {
+			return false;
+		}
+	}
+
 	public CompletableFuture<List<String>> playlist(String url, int max) {
 		return CompletableFuture.supplyAsync(() -> {
 			try {
 				List<String> command = new ArrayList<>(tools.requireCommand(Tool.YT_DLP));
 				command.addAll(List.of("--ignore-config", "--no-plugin-dirs", "--no-cache-dir", "--no-colors",
-						"--no-warnings", "--flat-playlist", "--playlist-end", Integer.toString(max), "--print", "id"));
+						"--no-warnings", "--yes-playlist", "--playlist-end", Integer.toString(max),
+						"--print", "%(webpage_url,url)s	%(title)s"));
+				// the list only, no track is opened: fast, and a protected track can't fail the whole list
+				command.add("--flat-playlist");
 				if (!settings.proxy().isBlank()) {
 					command.addAll(List.of("--proxy", settings.proxy()));
 				}
@@ -99,9 +154,16 @@ public final class MediaImporter implements AutoCloseable {
 				command.add(url);
 				List<String> links = java.util.Collections.synchronizedList(new ArrayList<>());
 				Processes.Result result = Processes.run(command, 120, line -> {
-					String id = line.strip();
-					if (id.matches("[A-Za-z0-9_-]{11}")) {
-						links.add("https://youtu.be/" + id);
+					String[] parts = line.strip().split("	", 2);
+					// only links the server plays anyway: a known platform, one video, not live
+					MediaSource source = MediaSource.parse(parts[0], false);
+					if (source != null && !source.live()) {
+						links.add(parts[0]);
+						String title = parts.length > 1 && !parts[1].isBlank() && !parts[1].equals("NA")
+								? parts[1].strip() : nameFromLink(parts[0]);
+						if (!title.isBlank()) {
+							playlistTitles.put(parts[0], title);
+						}
 					}
 				});
 				if (links.isEmpty()) {

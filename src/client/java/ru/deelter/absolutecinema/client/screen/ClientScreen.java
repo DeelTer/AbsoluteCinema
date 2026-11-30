@@ -30,6 +30,10 @@ public final class ClientScreen {
 	public List<Viewer> viewers = List.of();
 	/** When {@link #viewers} came, to move the heads on between updates. */
 	public long viewersAt;
+	/** The glow from the sound: its colour (eased from the picture), how bright it is now, and the last frame. */
+	public final float[] glowColor = {1F, 0.84F, 0F};
+	public float glowLevel;
+	public long glowFrameAt;
 	/** When this client last asked the server to send this screen again. */
 	public long resyncAt;
 	/** What is queued after the current media, as the server labels it. */

@@ -39,6 +39,16 @@ public final class ClientConfig {
 	public int preloadDistance = 32;
 	/** 0..100: while a screen plays near you, how much darker the world and quieter the game get. 0 = off. */
 	public int immersion = 0;
+	/** Light around a playing screen that follows the sound: off, glow, or glow and a small bounce. */
+	public AudioGlow audioGlow = AudioGlow.GLOW;
+
+	public enum AudioGlow {
+		OFF, GLOW, PULSE;
+
+		public AudioGlow next() {
+			return values()[(ordinal() + 1) % values().length];
+		}
+	}
 	/** Volume of single screens, percent by screen id; a friend's loud screen can be turned down alone. */
 	public java.util.Map<String, Integer> screenVolumes = new java.util.LinkedHashMap<>();
 	/** Sound comes from the screen's place instead of from everywhere. */
@@ -152,6 +162,9 @@ public final class ClientConfig {
 		playDistance = Math.clamp(playDistance, 8, 256);
 		preloadDistance = Math.clamp(preloadDistance, 8, 256);
 		immersion = Math.clamp(immersion, 0, 100);
+		if (audioGlow == null) {
+			audioGlow = AudioGlow.GLOW;
+		}
 		screenVolumes = screenVolumes == null ? new java.util.LinkedHashMap<>()
 				: new java.util.LinkedHashMap<>(screenVolumes);
 		screenVolumes.replaceAll((id, percent) -> Math.clamp(percent, 0, 200));

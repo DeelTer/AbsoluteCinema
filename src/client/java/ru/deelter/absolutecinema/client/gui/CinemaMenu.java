@@ -239,6 +239,15 @@ public final class CinemaMenu extends Screen {
 		});
 
 		y += ROW;
+		addRenderableWidget(Button.builder(Component.translatable("absolutecinema.menu.glow."
+						+ config.audioGlow.name().toLowerCase(java.util.Locale.ROOT)), b -> {
+					config.audioGlow = config.audioGlow.next();
+					config.save();
+					rebuildIn = 1;
+				}).bounds(left, y, WIDTH, 20)
+				.tooltip(Tooltip.create(Component.translatable("absolutecinema.menu.glow_tip"))).build());
+
+		y += ROW;
 		if (target.info.personal() && !own() && target.info.goneAtNanos() > 0 && link.rights().ownScreens()) {
 			addRenderableWidget(Button.builder(Component.translatable("absolutecinema.menu.claim"),
 							b -> control(Protocol.ACTION_CLAIM, 0)).bounds(left, y, WIDTH, 20)

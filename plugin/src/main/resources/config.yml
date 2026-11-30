@@ -69,8 +69,9 @@ relay:
   max-mbps-per-connection: 40
   # Serve files only to the addresses of players online (recommended: the relay is open to the internet otherwise)
   players-only: true
-  # Simultaneous downloads from one address
-  per-ip-connections: 4
+  # Simultaneous downloads from one address. A player uses up to about five while catching up (the download,
+  # picture and sound decoders, their seeks); fewer makes the rest wait and playback stall
+  per-ip-connections: 8
 
 sources:
   # Allow links to any site (the file is downloaded and re-encoded by the server, players never get the original)

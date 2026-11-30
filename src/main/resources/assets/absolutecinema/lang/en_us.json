@@ -1,4 +1,8 @@
 {
+  "absolutecinema.menu.glow.off": "Glow from the sound: off",
+  "absolutecinema.menu.glow.glow": "Glow from the sound: on",
+  "absolutecinema.menu.glow.pulse": "Glow from the sound: with bounce",
+  "absolutecinema.menu.glow_tip": "Light around a playing screen in its picture's colour, following how loud it is. Only for you",
   "absolutecinema.menu.sound_spatial": "Sound: from the screen",
   "absolutecinema.menu.sound_stereo": "Sound: stereo",
   "absolutecinema.version.mismatch": "AbsoluteCinema: this server runs another version of the plugin. Update the mod or ask an admin to update the plugin.",

@@ -83,7 +83,7 @@ public final class ScreenRenderer {
 			poseStack.translate(screen.info.x() - camera.x, screen.info.y() - camera.y, screen.info.z() - camera.z);
 			poseStack.mulPose(new Matrix4f().rotation(turn(screen)));
 			seeThrough = screen.inBlocks;
-			float pop = appear(screen, now);
+			float pop = appear(screen, now) * pulse(screen, now);
 			poseStack.scale(pop, pop, pop);
 			draw(screen, output, poseStack, mc.font);
 			poseStack.popPose();
@@ -135,6 +135,83 @@ public final class ScreenRenderer {
 		statusLine(screen, output, pose, font, w, h);
 		pose.popPose();
 		pauseSign(own, screen, output, pose, w, h);
+		glow(own, screen, output, pose, w, h);
+	}
+
+	/** Eases the screen's glow level towards the loudness: quick up, slow down, so it springs with the beat. */
+	private static float glowLevel(ClientScreen own, ClientScreen shown, long now) {
+		float dt = own.glowFrameAt == 0 ? 0F : Math.min(0.1F, (now - own.glowFrameAt) / 1e9F);
+		own.glowFrameAt = now;
+		MediaPlayer player = shown.player();
+		float target = player == null || shown.phase != Phase.PLAYING ? 0F : player.level();
+		float rate = target > own.glowLevel ? 18F : 3F;
+		own.glowLevel += (target - own.glowLevel) * Math.min(1F, dt * rate);
+		return own.glowLevel;
+	}
+
+	/** A small bounce with the sound, when chosen: up to 3 % bigger on a loud beat. */
+	private static float pulse(ClientScreen screen, long now) {
+		if (ClientConfig.get().audioGlow != ClientConfig.AudioGlow.PULSE) {
+			return 1F;
+		}
+		return 1F + screen.glowLevel * 0.03F;
+	}
+
+	/**
+	 * Light spilling from the screen's edges, the picture's colour, as bright and as wide as the sound is loud.
+	 * Eight soft quads: four along the sides, four in the corners, fading out away from the frame.
+	 */
+	private static void glow(ClientScreen own, ClientScreen shown, SubmitNodeCollector output, PoseStack pose,
+	                         float w, float h) {
+		long now = System.nanoTime();
+		float level = glowLevel(own, shown, now);
+		if (ClientConfig.get().audioGlow == ClientConfig.AudioGlow.OFF || level < 0.02F) {
+			return;
+		}
+		float[] c = shown.media != null && shown.media.audioOnly() ? new float[]{1F, 0.84F, 0F} : shown.glowColor;
+		// light adds to what is behind it: the colour, as strong as the sound, fading to nothing outwards.
+		// Square root: quiet passages still glow a little, loud ones a lot
+		float k = (float) Math.sqrt(Math.min(1F, level)) * 0.9F;
+		int rgb = Math.round(c[0] * 255) << 16 | Math.round(c[1] * 255) << 8 | Math.round(c[2] * 255);
+		int inner = Math.round(k * 255) << 24 | rgb;
+		int outer = rgb;
+		float x = w + BORDER;
+		float y = h + BORDER;
+		float spread = Math.min(w, h) * (0.15F + 0.5F * level);
+		// on the screen's plane, outside the frame: a screen hangs close to a wall, anything behind it is in the blocks
+		float z = LIFT;
+		// sides: inner edge bright, outer edge clear (y measured downward, as in quad)
+		gradient(output, pose, -x, -y - spread, x, -y, z, outer, outer, inner, inner);
+		gradient(output, pose, -x, y, x, y + spread, z, inner, inner, outer, outer);
+		gradient(output, pose, -x - spread, -y, -x, y, z, outer, inner, inner, outer);
+		gradient(output, pose, x, -y, x + spread, y, z, inner, outer, outer, inner);
+		// corners: only the corner touching the frame is lit
+		gradient(output, pose, -x - spread, -y - spread, -x, -y, z, outer, outer, inner, outer);
+		gradient(output, pose, x, -y - spread, x + spread, -y, z, outer, outer, outer, inner);
+		gradient(output, pose, -x - spread, y, -x, y + spread, z, outer, inner, outer, outer);
+		gradient(output, pose, x, y, x + spread, y + spread, z, inner, outer, outer, outer);
+	}
+
+	/**
+	 * A quad with a colour per corner: top-left, top-right, bottom-right, bottom-left ({@code y} downward, as in
+	 * {@link #quad}). Both faces, so it shows from behind too.
+	 */
+	private static void gradient(SubmitNodeCollector output, PoseStack pose, float x0, float y0, float x1, float y1,
+	                             float z, int topLeft, int topRight, int bottomRight, int bottomLeft) {
+		float top = -y0;
+		float bottom = -y1;
+		// additive, like lightning: colour times alpha is added, so it lights a dark wall and a bright one alike
+		output.submitCustomGeometry(pose, RenderTypes.lightning(),
+				(matrix, consumer) -> {
+					vertex(consumer, matrix, x0, bottom, z, 0, 1, bottomLeft);
+					vertex(consumer, matrix, x1, bottom, z, 1, 1, bottomRight);
+					vertex(consumer, matrix, x1, top, z, 1, 0, topRight);
+					vertex(consumer, matrix, x0, top, z, 0, 0, topLeft);
+					vertex(consumer, matrix, x0, top, z, 0, 0, topLeft);
+					vertex(consumer, matrix, x1, top, z, 1, 0, topRight);
+					vertex(consumer, matrix, x1, bottom, z, 1, 1, bottomRight);
+					vertex(consumer, matrix, x0, bottom, z, 0, 1, bottomLeft);
+				});
 	}
 
 	/**

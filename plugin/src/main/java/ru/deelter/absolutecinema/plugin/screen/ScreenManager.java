@@ -220,6 +220,7 @@ public final class ScreenManager {
 		releaseLive(screen);
 		queueSent.remove(screen.getId());
 		queueRevision.remove(screen.getId());
+		queueFailures.remove(screen.getId());
 		preloaded.remove(screen.getId());
 		screens.remove(screen.getId());
 		votes.forget(screen.getId());
@@ -436,6 +437,10 @@ public final class ScreenManager {
 	}
 
 	/** @return whether something from the queue starts */
+	/** Queued videos that failed in a row, per screen: after this many the queue stops trying. */
+	private static final int QUEUE_FAILURES = 5;
+	private final Map<UUID, Integer> queueFailures = new HashMap<>();
+
 	public boolean skip(CinemaScreen screen) {
 		String next = screen.getQueue().pollFirst();
 		while (next != null) {
@@ -445,7 +450,17 @@ public final class ScreenManager {
 					// a playlist: what starts now comes round again at the end
 					screen.getQueue().addLast(next);
 				}
-				play(screen, source, null);
+				play(screen, source, (entry, error) -> {
+					// a queued video that can't load (protected, removed, private) must not stop the queue
+					if (error == null) {
+						queueFailures.remove(screen.getId());
+					} else if (screen.getStatus() == ScreenStatus.FAILED && screens.containsKey(screen.getId())
+							&& !screen.getQueue().isEmpty()
+							&& queueFailures.merge(screen.getId(), 1, Integer::sum) <= QUEUE_FAILURES) {
+						logger.info("Skipping {} on {}: {}", source.target(), screen.getName(), error.getMessage());
+						skip(screen);
+					}
+				});
 				save(screen);
 				return true;
 			}
@@ -784,7 +799,7 @@ public final class ScreenManager {
 					String.valueOf((settings.importCooldownNanos() - (now - last)) / 1_000_000_000L + 1));
 			return;
 		}
-		if (youtubePlaylist(input)) {
+		if (MediaImporter.isPlaylist(input)) {
 			lastImport.put(player.getUniqueId(), now);
 			tell(player, "playlist-loading");
 			// playing it now replaces whatever loads: a later choice (or another owner's) must win over this one
@@ -1002,17 +1017,6 @@ public final class ScreenManager {
 				logger.debug("Preloading {} failed ({}): {}", next, attempt.failures, error.getMessage());
 			}
 		}));
-	}
-
-	private static boolean youtubePlaylist(String input) {
-		try {
-			java.net.URI uri = java.net.URI.create(input.strip());
-			String host = uri.getHost() == null ? "" : uri.getHost().toLowerCase(java.util.Locale.ROOT);
-			return (host.equals("youtube.com") || host.endsWith(".youtube.com")) && "/playlist".equals(uri.getPath())
-					&& uri.getRawQuery() != null && uri.getRawQuery().contains("list=");
-		} catch (IllegalArgumentException e) {
-			return false;
-		}
 	}
 
 	public void tick() {
@@ -1368,8 +1372,11 @@ public final class ScreenManager {
 		MediaSource source = MediaSource.parse(input, true);
 		if (source != null) {
 			MediaEntry entry = importer.library().find(source.key());
+			String listed = importer.playlistTitle(input);
 			if (entry != null && !entry.title().isBlank()) {
 				label = entry.artist().isBlank() ? entry.title() : entry.title() + " — " + entry.artist();
+			} else if (listed != null) {
+				label = listed;
 			}
 		}
 		return label.length() > QUEUE_LABEL_CHARS ? label.substring(0, QUEUE_LABEL_CHARS) + "…" : label;

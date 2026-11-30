@@ -74,6 +74,11 @@ public final class MediaPlayer implements AutoCloseable {
 		return height;
 	}
 
+	/** Loudness of what plays now, 0..1, for the glow around the screen. */
+	public float level() {
+		return audio == null || paused ? 0F : audio.level();
+	}
+
 	public boolean audioOnly() {
 		return audioOnly;
 	}
@@ -300,9 +305,16 @@ public final class MediaPlayer implements AutoCloseable {
 		long position = position();
 		VideoDecoder.Frame frame = video.take(position);
 		long now = System.nanoTime();
+		// the game drew nothing for a while (minimised): only then is a stale picture the renderer's fault
+		if (lastFrameCall != 0 && now - lastFrameCall > 1_000_000_000L) {
+			idleUntil = now + 5_000_000_000L;
+		}
+		lastFrameCall = now;
 		// the game was minimised: nothing took frames, the decoder stopped while the sound went on. Rather than
 		// race through every frame it missed, start the picture again where the sound is.
-		if (frame != null && !paused && !live && position - frame.ptsNanos() > VIDEO_BEHIND
+		// a decoder starved by the network is not helped by a restart: it reads the header again and opens yet
+		// another connection, so the picture restarts only after the game stopped drawing
+		if (frame != null && !paused && !live && now < idleUntil && position - frame.ptsNanos() > VIDEO_BEHIND
 				&& now - lastSeekLocal > SETTLE && now - videoRestartedAt > VIDEO_RESTART_GAP) {
 			videoRestartedAt = now;
 			ru.deelter.absolutecinema.client.Debug.log("picture {} ms behind the sound, restarting it at {} ms",
@@ -315,6 +327,8 @@ public final class MediaPlayer implements AutoCloseable {
 	private static final long VIDEO_BEHIND = 1_000_000_000L;
 	private static final long VIDEO_RESTART_GAP = 3_000_000_000L;
 	private long videoRestartedAt;
+	private long lastFrameCall;
+	private long idleUntil;
 
 	/** The picture alone starts again at {@code at}; the sound plays on untouched. */
 	private void restartVideo(long at) {

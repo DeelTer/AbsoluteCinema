@@ -140,7 +140,7 @@ public final class CinemaPlugin extends JavaPlugin {
 					getConfig().getInt("relay.port", 8765), getConfig().getInt("relay.max-connections", 64));
 			boolean onlyPlayers = getConfig().getBoolean("relay.players-only", true);
 			relay.restrict(address -> !onlyPlayers || address.isLoopbackAddress() || playerAddresses.contains(address),
-					getConfig().getInt("relay.per-ip-connections", 4),
+					getConfig().getInt("relay.per-ip-connections", 8),
 					getConfig().getInt("relay.max-mbps-per-connection", 40));
 			getSLF4JLogger().info("Media relay listens on port {}", relay.port());
 			if (attempt > 1) {
