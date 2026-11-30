@@ -159,7 +159,7 @@ public final class ScreenRenderer {
 		float depth = size * 0.22F;
 		pose.pushPose();
 		pose.translate(0F, (float) Math.sin(seconds * 2.0) * size * 0.04F, curveDepth(own) + size * 0.6F);
-		pose.mulPose(new org.joml.Quaternionf().rotationY((float) Math.sin(seconds * 1.3) * 0.35F));
+		pose.mulPose(new Matrix4f().rotationY((float) Math.sin(seconds * 1.3) * 0.35F));
 		int alpha = Math.round(t * 255F) << 24;
 		// the sides: layers from back to front, darker behind, so it reads as a solid piece
 		int layers = 8;
