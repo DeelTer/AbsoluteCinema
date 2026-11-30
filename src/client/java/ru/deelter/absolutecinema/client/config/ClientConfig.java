@@ -38,6 +38,8 @@ public final class ClientConfig {
 	/** Sound comes from the screen's place instead of from everywhere. */
 	public boolean spatialAudio = true;
 	public TimelineMode timeline = TimelineMode.LOOKING;
+	/** The bar with time and viewers' heads lies under each screen in the world; off: above the hotbar. */
+	public boolean timelineInWorld = true;
 	/** Layout of this file; older ones are brought up to date on load. */
 	public int version = 2;
 	// files without "version" are from 1.0.0 and get migrated on load

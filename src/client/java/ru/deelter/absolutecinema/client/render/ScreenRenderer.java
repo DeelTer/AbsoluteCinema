@@ -288,7 +288,7 @@ public final class ScreenRenderer {
 		float glow = screen.handleGlow;
 		float half = screen.handleWidth() / 2F * (1F + 0.15F * glow);
 		float thick = ClientScreen.HANDLE_HEIGHT * (1F + 0.3F * glow);
-		float top = h + ClientScreen.HANDLE_GAP - hop;
+		float top = h + screen.handleGap() - hop;
 		float bottom = top + thick;
 		int color = lerpColor(0xB0D8D8DC, ACCENT, glow);
 		quad(output, pose, white, -half, top, half, bottom, 0, color, false);
@@ -305,20 +305,92 @@ public final class ScreenRenderer {
 		return result;
 	}
 
-	/** Whose screen this is, over its top edge: always for players' screens, for the server's when empty. */
+	/**
+	 * The row under the screen: the bar with where the film is and every viewer's head on it (when near and the
+	 * bar is not in the HUD), the time on the left, and whose screen it is on the right. Nothing sits over the top
+	 * edge, so a screen can reach the ceiling.
+	 */
 	private static void label(ClientScreen screen, SubmitNodeCollector output, PoseStack pose, Font font, float w,
 	                          float h) {
-		if (!ClientConfig.get().screenLabels) {
+		Minecraft mc = Minecraft.getInstance();
+		ClientConfig config = ClientConfig.get();
+		float head = screen.barHead();
+		float barTop = h + BORDER + 0.05F;
+		float thick = Math.max(0.02F, head * 0.22F);
+		float textSize = head * 0.62F;
+		float textY = barTop + head * 0.95F;
+		pose.pushPose();
+		pose.translate(0F, 0F, curveDepth(screen));
+		long duration = screen.media == null ? 0 : screen.media.durationNanos();
+		boolean near = mc.player != null && screen.center().distanceToSqr(mc.player.getEyePosition())
+				<= (double) screen.info.hearRadius() * screen.info.hearRadius();
+		if (config.timelineInWorld && duration > 0 && near && screen.phase != Phase.IDLE) {
+			long own = screen.player() != null ? screen.player().position() : screen.timeline.anchorPositionNanos();
+			float share = Math.clamp((float) own / duration, 0F, 1F);
+			float centerY = barTop + head / 2F;
+			quad(output, pose, white, -w, centerY - thick / 2F, w, centerY + thick / 2F, LIFT, 0xE03A342E, false);
+			quad(output, pose, white, -w, centerY - thick / 2F, -w + 2 * w * share, centerY + thick / 2F, LIFT * 2,
+					ACCENT, false);
+			java.util.UUID self = mc.player.getUUID();
+			for (ClientScreen.Viewer viewer : screen.viewers) {
+				if (!viewer.player().equals(self)) {
+					boolean late = own - viewer.positionNanos() > 2_000_000_000L && screen.phase == Phase.PLAYING;
+					face(output, pose, viewer.player(), -w + 2 * w * Math.clamp((float) viewer.positionNanos() / duration,
+							0F, 1F), centerY, head, late ? ERROR : 0, !viewer.ready());
+				}
+			}
+			face(output, pose, self, -w + 2 * w * share, centerY, head * 1.15F, ACCENT, false);
+			textLeftAligned(output, pose, font, time(own) + " / " + time(duration), -w, textY, textSize, TEXT, w);
+		}
+		if (config.screenLabels) {
+			String name = screen.info.personal() ? screen.info.ownerName() : "★ " + screen.info.name();
+			float scale = textSize / font.lineHeight;
+			float width = font.width(name) * scale;
+			textLeftAligned(output, pose, font, name, w - width, textY, textSize,
+					screen.info.personal() ? TEXT : ACCENT, w);
+		}
+		pose.popPose();
+	}
+
+	/** A player's face from their skin, with an outline of {@code ring} if not 0, dimmed while they download. */
+	private static void face(SubmitNodeCollector output, PoseStack pose, java.util.UUID player, float x, float y,
+	                         float size, int ring, boolean dim) {
+		Minecraft mc = Minecraft.getInstance();
+		var info = mc.getConnection() == null ? null : mc.getConnection().getPlayerInfo(player);
+		if (info == null) {
 			return;
 		}
-		float size = Math.clamp(h * 0.09F, 0.06F, 0.35F);
-		if (screen.info.personal()) {
-			text(output, pose, font, Component.literal(screen.info.ownerName()), 0, -h - BORDER - size * 1.3F, size,
-					TEXT, true);
-		} else if (screen.media == null) {
-			text(output, pose, font, Component.literal("★ " + screen.info.name()), 0, -h - BORDER - size * 1.3F, size,
-					ACCENT, true);
+		Identifier skin = info.getSkin().body().texturePath();
+		float half = size / 2F;
+		if (ring != 0) {
+			float r = size * 0.12F;
+			quad(output, pose, white, x - half - r, y - half - r, x + half + r, y + half + r, LIFT * 3, ring, false);
 		}
+		int tint = dim ? 0xFF707070 : 0xFFFFFFFF;
+		// the face is 8..16 of the 64 wide skin, the hat layer 40..48 over it
+		uvQuad(output, pose, skin, x - half, y - half, x + half, y + half, LIFT * 4, 8F / 64, 8F / 64, 16F / 64,
+				16F / 64, tint);
+		uvQuad(output, pose, skin, x - half * 1.08F, y - half * 1.08F, x + half * 1.08F, y + half * 1.08F, LIFT * 5,
+				40F / 64, 8F / 64, 48F / 64, 16F / 64, tint);
+	}
+
+	private static void uvQuad(SubmitNodeCollector output, PoseStack pose, Identifier texture, float x0, float y0,
+	                           float x1, float y1, float z, float u0, float v0, float u1, float v1, int argb) {
+		float top = -y0;
+		float bottom = -y1;
+		output.submitCustomGeometry(pose, seeThrough ? RenderTypes.textSeeThrough(texture) : RenderTypes.text(texture),
+				(matrix, consumer) -> {
+					vertex(consumer, matrix, x0, bottom, z, u0, v1, argb);
+					vertex(consumer, matrix, x1, bottom, z, u1, v1, argb);
+					vertex(consumer, matrix, x1, top, z, u1, v0, argb);
+					vertex(consumer, matrix, x0, top, z, u0, v0, argb);
+				});
+	}
+
+	private static String time(long nanos) {
+		long total = Math.max(0, nanos / 1_000_000_000L);
+		return total >= 3600 ? "%d:%02d:%02d".formatted(total / 3600, total / 60 % 60, total % 60)
+				: "%d:%02d".formatted(total / 60, total % 60);
 	}
 
 	/**

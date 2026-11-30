@@ -102,5 +102,7 @@
   "absolutecinema.menu.link_now_or_later": "Paste a link now or later",
   "absolutecinema.live": "● LIVE",
   "absolutecinema.config.see_through": "Screens through blocks",
-  "absolutecinema.config.see_through.tip": "A screen partly inside blocks is drawn through them"
+  "absolutecinema.config.see_through.tip": "A screen partly inside blocks is drawn through them",
+  "absolutecinema.config.timeline_in_world": "Timeline under the screen",
+  "absolutecinema.config.timeline_in_world.tip": "Time and viewers' heads under each screen in the world. Off: above the hotbar"
 }

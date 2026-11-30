@@ -34,7 +34,7 @@ public final class TimelineHud {
 	public static void extract(GuiGraphicsExtractor graphics) {
 		Minecraft mc = Minecraft.getInstance();
 		ClientConfig config = ClientConfig.get();
-		if (mc.player == null || config.timeline == ClientConfig.TimelineMode.OFF) {
+		if (mc.player == null || config.timeline == ClientConfig.TimelineMode.OFF || config.timelineInWorld) {
 			return;
 		}
 		ClientScreen screen = focus(mc, config);

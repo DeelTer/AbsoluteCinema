@@ -106,7 +106,20 @@ public final class ClientScreen {
 	}
 
 	/** Size of the grab handle under a player's own screen, in blocks, the way it is drawn. */
-	public static final float HANDLE_GAP = 0.12F;
+	/** Head size on the bar under the screen, in blocks: grows with the screen, within reason. */
+	public float barHead() {
+		return Math.clamp(info.height() * 0.09F, 0.08F, 0.35F);
+	}
+
+	/** Room the bar with time and heads takes under the screen. */
+	public float barSpace() {
+		return 0.05F + barHead() * 1.9F;
+	}
+
+	/** The grab handle sits under the bar. */
+	public float handleGap() {
+		return barSpace() + 0.06F;
+	}
 	public static final float HANDLE_HEIGHT = 0.07F;
 
 	/** Width of the handle: a third of the screen, but always easy to aim at. */
@@ -125,7 +138,7 @@ public final class ClientScreen {
 		double below = (point[1] - 1.0) * info.height();
 		double slack = 0.05;
 		boolean inside = Math.abs(x) <= handleWidth() / 2 + slack
-				&& below >= HANDLE_GAP - slack && below <= HANDLE_GAP + HANDLE_HEIGHT + slack;
+				&& below >= handleGap() - slack && below <= handleGap() + HANDLE_HEIGHT + slack;
 		return inside ? point[2] : -1;
 	}
 

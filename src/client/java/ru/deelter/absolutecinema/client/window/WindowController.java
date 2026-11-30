@@ -39,6 +39,14 @@ public final class WindowController {
 	private static final double MAX_DISTANCE = 14;
 	private static final float MAX_WIDTH = 8F;
 	private static final long SEND_INTERVAL = 200_000_000L;
+	/** How fast distance and size follow the wheel: higher is snappier. */
+	private static final double EASE_RATE = 14.0;
+	/** The speed when let go of is measured over this long. */
+	private static final long THROW_WINDOW = 120_000_000L;
+	private static final double GLIDE_MIN_SPEED = 1.5;
+	private static final double GLIDE_MAX_SPEED = 10.0;
+	/** How quickly a glide slows down, per second. */
+	private static final double GLIDE_FRICTION = 5.0;
 	/** How far a pinned screen stands off the wall. */
 	private static final double WALL_GAP = 0.03;
 
@@ -51,6 +59,16 @@ public final class WindowController {
 	private double distance;
 	/** From the point taken up to the screen's center, along the screen, in blocks. */
 	private double centerAbove;
+	/** Where the wheel wants the distance and width; the real ones ease towards them every frame. */
+	private double wantedDistance;
+	private float wantedWidth;
+	private long lastFrameNanos;
+	/** The screen's center over the last moments, for the speed it had when let go of. */
+	private final java.util.ArrayDeque<Object[]> trail = new java.util.ArrayDeque<>();
+	/** A screen let go of while moving glides on and slows down. */
+	private ClientScreen gliding;
+	private Vec3 glideVelocity = Vec3.ZERO;
+	private long glideFrameNanos;
 	private boolean pinned;
 	/** Taken with a held right click: let go of the button and it is put down, like a pinch. */
 	private boolean holdMode;
@@ -185,12 +203,19 @@ public final class WindowController {
 	}
 
 	private static double handleOffset(ClientScreen screen) {
-		return screen.info.height() / 2.0 + ClientScreen.HANDLE_GAP + ClientScreen.HANDLE_HEIGHT / 2.0;
+		return screen.info.height() / 2.0 + screen.handleGap() + ClientScreen.HANDLE_HEIGHT / 2.0;
 	}
 
 	private void take(ClientScreen screen, double at, double above) {
+		if (gliding == screen) {
+			gliding = null;
+		}
 		grabbed = screen;
 		distance = Math.clamp(at, MIN_DISTANCE, MAX_DISTANCE);
+		wantedDistance = distance;
+		wantedWidth = screen.info.width();
+		lastFrameNanos = System.nanoTime();
+		trail.clear();
 		centerAbove = above;
 		pinned = false;
 		Minecraft mc = Minecraft.getInstance();
@@ -201,9 +226,18 @@ public final class WindowController {
 
 	private void release() {
 		if (grabbed != null) {
-			dirty = true;
-			send(true);
+			Vec3 velocity = releaseVelocity();
+			if (!pinned && velocity.length() > GLIDE_MIN_SPEED) {
+				// still moving when let go of: glide on, the pose goes out when it stops
+				gliding = grabbed;
+				glideVelocity = velocity.length() > GLIDE_MAX_SPEED ? velocity.normalize().scale(GLIDE_MAX_SPEED) : velocity;
+				glideFrameNanos = System.nanoTime();
+			} else {
+				dirty = true;
+				send(grabbed, true);
+			}
 		}
+		trail.clear();
 		grabbed = null;
 		pinned = false;
 		holdMode = false;
@@ -211,8 +245,26 @@ public final class WindowController {
 
 	/** Every frame, before screens are drawn: the screen follows the view smoothly. */
 	public void frame(Minecraft mc) {
-		if (grabbed == null || mc.player == null || mc.level == null) {
+		if (mc.player == null || mc.level == null) {
 			return;
+		}
+		if (grabbed == null) {
+			glide(mc);
+			return;
+		}
+		long now = System.nanoTime();
+		double dt = Math.clamp((now - lastFrameNanos) / 1e9, 0.0, 0.1);
+		lastFrameNanos = now;
+		// the wheel set where to go; get there smoothly instead of in steps
+		double ease = 1.0 - Math.exp(-dt * EASE_RATE);
+		distance += (wantedDistance - distance) * ease;
+		ScreenInfo sized = grabbed.info;
+		if (Math.abs(wantedWidth - sized.width()) > 1e-4) {
+			float width = (float) (sized.width() + (wantedWidth - sized.width()) * ease);
+			float height = width * sized.height() / sized.width();
+			// keep the point taken where it is: the center moves with the new height
+			centerAbove *= height / sized.height();
+			grabbed.info = sized.withPose(sized.x(), sized.y(), sized.z(), sized.yaw(), sized.pitch(), width, height);
 		}
 		Vec3 eye = mc.gameRenderer.mainCamera().position();
 		float camYaw = mc.gameRenderer.mainCamera().yRot();
@@ -251,7 +303,7 @@ public final class WindowController {
 		Vec3 center = point.add(up.scale(centerAbove));
 		if (!pinned) {
 			// keep the whole screen, not only the point taken, out of the ground under it
-			double bottom = center.y - info.height() / 2.0 - ClientScreen.HANDLE_GAP - ClientScreen.HANDLE_HEIGHT;
+			double bottom = center.y - info.height() / 2.0 - grabbed.handleGap() - ClientScreen.HANDLE_HEIGHT;
 			BlockHitResult ground = mc.level.clip(new ClipContext(new Vec3(center.x, center.y, center.z),
 					new Vec3(center.x, bottom, center.z), ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, mc.player));
 			if (ground.getType() == HitResult.Type.BLOCK && ground.getDirection() == Direction.UP) {
@@ -266,8 +318,56 @@ public final class WindowController {
 			}
 		}
 		grabbed.info = info.withPose(center.x, center.y, center.z, yaw, pitch, info.width(), info.height());
+		trail.addLast(new Object[]{center, now});
+		while (trail.size() > 2 && now - (long) trail.peekFirst()[1] > THROW_WINDOW) {
+			trail.removeFirst();
+		}
 		dirty = true;
-		send(false);
+		send(grabbed, false);
+	}
+
+	/** How fast the screen moved over the last moments before it was let go of, blocks per second. */
+	private Vec3 releaseVelocity() {
+		if (trail.size() < 2) {
+			return Vec3.ZERO;
+		}
+		Object[] first = trail.peekFirst();
+		Object[] last = trail.peekLast();
+		double seconds = ((long) last[1] - (long) first[1]) / 1e9;
+		if (seconds < 0.02) {
+			return Vec3.ZERO;
+		}
+		return ((Vec3) last[0]).subtract((Vec3) first[0]).scale(1.0 / seconds);
+	}
+
+	/** A screen let go of while moving: slides on, slows down, stops at blocks and near the player's reach. */
+	private void glide(Minecraft mc) {
+		if (gliding == null) {
+			return;
+		}
+		if (ScreenRegistry.INSTANCE.get(gliding.id()) != gliding) {
+			gliding = null;
+			return;
+		}
+		long now = System.nanoTime();
+		double dt = Math.clamp((now - glideFrameNanos) / 1e9, 0.0, 0.1);
+		glideFrameNanos = now;
+		ScreenInfo info = gliding.info;
+		Vec3 from = new Vec3(info.x(), info.y(), info.z());
+		Vec3 to = from.add(glideVelocity.scale(dt));
+		BlockHitResult hit = mc.level.clip(new ClipContext(from, to, ClipContext.Block.COLLIDER,
+				ClipContext.Fluid.NONE, mc.player));
+		boolean blocked = hit.getType() == HitResult.Type.BLOCK;
+		boolean tooFar = to.distanceTo(mc.player.getEyePosition()) > MAX_DISTANCE;
+		if (!blocked && !tooFar) {
+			gliding.info = info.withPose(to.x, to.y, to.z, info.yaw(), info.pitch(), info.width(), info.height());
+		}
+		glideVelocity = glideVelocity.scale(Math.exp(-dt * GLIDE_FRICTION));
+		if (blocked || tooFar || glideVelocity.length() < 0.15) {
+			dirty = true;
+			send(gliding, true);
+			gliding = null;
+		}
 	}
 
 	/** The screen's up direction for a front looking along yaw/pitch, the same way the renderer turns it. */
@@ -287,27 +387,22 @@ public final class WindowController {
 		Minecraft mc = Minecraft.getInstance();
 		double factor = Math.pow(1.1, Math.signum(amount));
 		if (mc.hasControlDown()) {
-			ScreenInfo info = grabbed.info;
-			float width = (float) Math.clamp(info.width() * factor, ScreenInfo.MIN_SIZE * 2, MAX_WIDTH);
-			float height = width * info.height() / info.width();
-			// keep the point taken where it is: the center moves with the new height
-			centerAbove *= height / info.height();
-			grabbed.info = info.withPose(info.x(), info.y(), info.z(), info.yaw(), info.pitch(), width, height);
+			wantedWidth = (float) Math.clamp(wantedWidth * factor, ScreenInfo.MIN_SIZE * 2, MAX_WIDTH);
 		} else {
-			distance = Math.clamp(distance * factor, MIN_DISTANCE, MAX_DISTANCE);
+			wantedDistance = Math.clamp(wantedDistance * factor, MIN_DISTANCE, MAX_DISTANCE);
 		}
 		dirty = true;
 		return true;
 	}
 
-	private void send(boolean now) {
+	private void send(ClientScreen screen, boolean now) {
 		long time = System.nanoTime();
-		if (!dirty || link == null || grabbed == null || !now && time - lastSent < SEND_INTERVAL) {
+		if (!dirty || link == null || screen == null || !now && time - lastSent < SEND_INTERVAL) {
 			return;
 		}
 		lastSent = time;
 		dirty = false;
-		ScreenInfo info = grabbed.info;
+		ScreenInfo info = screen.info;
 		WindowPose pose = new WindowPose(info.x(), info.y(), info.z(), info.yaw(), info.pitch(), info.width(),
 				info.height(), false);
 		link.send(Protocol.C_WINDOW_POSE, pose::write);
