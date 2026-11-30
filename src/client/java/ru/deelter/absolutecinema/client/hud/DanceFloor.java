@@ -10,10 +10,6 @@ import ru.deelter.absolutecinema.client.Immersion;
  */
 public final class DanceFloor {
 
-	/** Thin enough that no step shows: a vignette, not a frame. */
-	private static final int STRIPS = 64;
-	/** How far in from each edge the light reaches, of half the view. */
-	private static final float REACH = 0.38F;
 	/** The steady haze at an edge, of 255: kept low, the waves carry the beat. */
 	private static final float HAZE_ALPHA = 110F;
 	/** A wave runs from the edges to a third of the way in over this long, fading as it goes. */
@@ -54,36 +50,64 @@ public final class DanceFloor {
 		}
 		int width = graphics.guiWidth();
 		int height = graphics.guiHeight();
-		int halfW = width / 2;
-		int halfH = height / 2;
-		if (colors != null && level >= 0.03F) {
-			for (int i = 0; i < STRIPS; i++) {
-				// from the edge inwards, fading smoothly to nothing: a vignette in the picture's colours
-				float t0 = REACH * i / STRIPS;
-				float t1 = REACH * (i + 1) / STRIPS;
-				float fall = 1F - (t0 + t1) / 2F / REACH;
-				float strength = level * fall * fall * fall * HAZE_ALPHA / 2F;
-				band(graphics, colors, width, height, halfW, halfH, t0, t1, strength);
-			}
+		float[][] base = colors != null ? colors : waves.isEmpty() ? null : waves.getLast().colors();
+		if (base == null) {
+			return;
 		}
-		for (Wave wave : waves) {
-			float age = (float) (now - wave.startNanos()) / WAVE_NANOS;
-			// the front moves in from the edge, a bright band with a soft tail behind it
-			float front = age * REACH;
-			float fade = (1F - age) * (1F - age) * wave.strength() * WAVE_ALPHA;
-			// a soft swell around the front: no hard edge on either side of it
-			float halfWidth = 0.06F;
-			for (int i = 0; i < 16; i++) {
-				float t0 = front - halfWidth + 2 * halfWidth * i / 16F;
-				float t1 = t0 + 2 * halfWidth / 16F;
-				if (t1 <= 0F) {
+		float haze = colors != null && level >= 0.03F ? level * HAZE_ALPHA : 0F;
+		// one smooth field: narrow columns, each a vertical gradient between a few rows
+		for (int c = 0; c < COLUMNS; c++) {
+			int x0 = width * c / COLUMNS;
+			int x1 = width * (c + 1) / COLUMNS;
+			float x = (c + 0.5F) / COLUMNS;
+			for (int r = 0; r < ROWS; r++) {
+				int y0 = height * r / ROWS;
+				int y1 = height * (r + 1) / ROWS;
+				int top = field(base, x, (float) r / ROWS, haze, now);
+				int bottom = field(base, x, (float) (r + 1) / ROWS, haze, now);
+				if ((top >>> 24) == 0 && (bottom >>> 24) == 0) {
 					continue;
 				}
-				float d = ((t0 + t1) / 2F - front) / halfWidth;
-				float bell = (float) Math.exp(-d * d * 3F);
-				band(graphics, wave.colors(), width, height, halfW, halfH, Math.max(0F, t0), t1, fade * bell / 2F);
+				graphics.fillGradient(x0, y0, x1, y1, top, bottom);
 			}
 		}
+	}
+
+	private static final int COLUMNS = 160;
+	private static final int ROWS = 10;
+
+	/**
+	 * The light at a point of the view ({@code x, y} in 0..1): its colour mixed from the four sides of the
+	 * picture by how near each edge is; clear in the middle, growing towards the edges along an ellipse; plus
+	 * the beat waves, soft rings closing in from the edges.
+	 */
+	private static int field(float[][] colors, float x, float y, float haze, long now) {
+		float wl = (1F - x) * (1F - x), wr = x * x, wt = (1F - y) * (1F - y), wb = y * y;
+		float sum = wl + wr + wt + wb;
+		float red = (colors[0][0] * wl + colors[1][0] * wr + colors[2][0] * wt + colors[3][0] * wb) / sum;
+		float green = (colors[0][1] * wl + colors[1][1] * wr + colors[2][1] * wt + colors[3][1] * wb) / sum;
+		float blue = (colors[0][2] * wl + colors[1][2] * wr + colors[2][2] * wt + colors[3][2] * wb) / sum;
+		// 0 at the centre, 1 at the middle of an edge, a little more in the corners
+		float dx = (x - 0.5F) * 2F, dy = (y - 0.5F) * 2F;
+		float d = (float) Math.sqrt(dx * dx + dy * dy);
+		float edge = smooth((d - 0.45F) / 0.75F);
+		float alpha = haze * edge;
+		for (Wave wave : waves) {
+			float age = (float) (now - wave.startNanos()) / WAVE_NANOS;
+			if (age >= 1F) {
+				continue;
+			}
+			// the ring starts at the edges and closes in to about half way
+			float ring = 1.25F - age * 0.6F;
+			float off = (d - ring) / 0.18F;
+			alpha += (float) Math.exp(-off * off) * (1F - age) * (1F - age) * wave.strength() * WAVE_ALPHA;
+		}
+		return color(new float[]{red, green, blue}, Math.min(255F, alpha));
+	}
+
+	private static float smooth(float t) {
+		float c = Math.clamp(t, 0F, 1F);
+		return c * c * (3F - 2F * c);
 	}
 
 	private static final long FLASH_NANOS = 200_000_000L;
@@ -111,19 +135,6 @@ public final class DanceFloor {
 		}
 		float alpha = (1F - age) * FLASH_ALPHA;
 		graphics.fill(0, 0, graphics.guiWidth(), graphics.guiHeight(), color(color, alpha));
-	}
-
-	/** One band at depth {@code t0..t1} (0 edge, 1 middle) on all four sides, each in its colour. */
-	private static void band(GuiGraphicsExtractor graphics, float[][] colors, int width, int height, int halfW,
-	                         int halfH, float t0, float t1, float alpha) {
-		int x0 = Math.round(halfW * t0);
-		int x1 = Math.max(x0 + 1, Math.round(halfW * t1));
-		int y0 = Math.round(halfH * t0);
-		int y1 = Math.max(y0 + 1, Math.round(halfH * t1));
-		graphics.fill(x0, 0, x1, height, color(colors[0], alpha));
-		graphics.fill(width - x1, 0, width - x0, height, color(colors[1], alpha));
-		graphics.fill(0, y0, width, y1, color(colors[2], alpha));
-		graphics.fill(0, height - y1, width, height - y0, color(colors[3], alpha));
 	}
 
 	private static int color(float[] rgb, float alpha) {
