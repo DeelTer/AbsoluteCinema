@@ -45,6 +45,8 @@ public final class ClientConfig {
 	// files without "version" are from 1.0.0 and get migrated on load
 	/** Detailed logs of downloads, FFmpeg and sync in latest.log, tagged [cinema-debug]. */
 	public boolean debug = false;
+	/** Where FFmpeg comes from: "auto" (its own site, the server if that fails), "direct" or "server". */
+	public String ffmpegSource = "auto";
 	/** Draw a screen through the blocks it partly stands in. Off: blocks hide it like anything else. */
 	public boolean seeThroughBlocks = false;
 	/** Names over screens with nothing on them. */
@@ -128,6 +130,9 @@ public final class ClientConfig {
 
 	private void clamp() {
 		volume = Math.clamp(volume, 0, 500);
+		if (!java.util.List.of("auto", "direct", "server").contains(ffmpegSource)) {
+			ffmpegSource = "auto";
+		}
 		fps = Math.clamp(fps, 10, 60);
 		playDistance = Math.clamp(playDistance, 8, 256);
 		readySeconds = Math.clamp(readySeconds, 1, 120);

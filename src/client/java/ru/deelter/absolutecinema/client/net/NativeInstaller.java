@@ -46,7 +46,7 @@ final class NativeInstaller {
 			return binary;
 		}
 		if (!Files.isRegularFile(archive) || !trusted(archive, bundle)) {
-			download(relay.resolve("natives/" + bundle.archive()), dir, archive, bundle);
+			fetchArchive(relay, dir, archive, bundle);
 		}
 		Path temp = Files.createTempFile(dir, "ffmpeg-", ".part");
 		try {
@@ -82,17 +82,43 @@ final class NativeInstaller {
 		}
 	}
 
+	/**
+	 * Gets the archive from where the client config says: straight from the build's own site, the server's relay,
+	 * or ("auto") the site first and the relay when the site is blocked or slow. The digest is pinned, so the source
+	 * doesn't matter for safety, and a partial file carries over from one source to the other.
+	 */
+	private static void fetchArchive(URI relay, Path dir, Path archive, NativeBundle bundle) throws IOException {
+		String mode = ru.deelter.absolutecinema.client.config.ClientConfig.get().ffmpegSource;
+		URI direct = bundle.url() == null || bundle.url().isBlank() ? null : URI.create(bundle.url());
+		URI server = relay.resolve("natives/" + bundle.archive());
+		if (mode.equals("server") || direct == null) {
+			download(server, dir, archive, bundle, 6, false);
+		} else if (mode.equals("direct")) {
+			download(direct, dir, archive, bundle, 6, true);
+		} else {
+			try {
+				download(direct, dir, archive, bundle, 2, true);
+			} catch (IOException e) {
+				ru.deelter.absolutecinema.client.Debug.log("FFmpeg from {} failed ({}), trying the server",
+						direct.getHost(), e.getMessage());
+				download(server, dir, archive, bundle, 6, false);
+			}
+		}
+	}
+
 	/** Downloads the archive, resuming the partial file over a few tries: big file, unsteady lines. */
-	private static void download(URI uri, Path dir, Path archive, NativeBundle bundle) throws IOException {
+	private static void download(URI uri, Path dir, Path archive, NativeBundle bundle, int tries, boolean redirects)
+			throws IOException {
 		Path pending = dir.resolve(bundle.archive() + ".part");
 		IOException last = null;
-		for (int attempt = 1; attempt <= 6; attempt++) {
+		for (int attempt = 1; attempt <= tries; attempt++) {
 			long have = Files.isRegularFile(pending) ? Files.size(pending) : 0;
 			HttpURLConnection connection = (HttpURLConnection) uri.toURL().openConnection();
-			connection.setInstanceFollowRedirects(false);
+			// release pages redirect to their file storage; the relay never redirects
+			connection.setInstanceFollowRedirects(redirects);
 			connection.setUseCaches(false);
 			connection.setConnectTimeout(8000);
-			connection.setReadTimeout(20000);
+			connection.setReadTimeout(redirects ? 10000 : 20000);
 			if (have > 0) {
 				connection.setRequestProperty("Range", "bytes=" + have + "-");
 			}
@@ -105,8 +131,8 @@ final class NativeInstaller {
 				if (code != 200 && code != 206) {
 					throw new IOException("FFmpeg archive unavailable on the server (HTTP " + code + ")");
 				}
-				ru.deelter.absolutecinema.client.Debug.log("FFmpeg archive: try {}, from byte {}", attempt,
-						code == 206 ? have : 0);
+				ru.deelter.absolutecinema.client.Debug.log("FFmpeg archive from {}: try {}, from byte {}", uri.getHost(),
+						attempt, code == 206 ? have : 0);
 				try (InputStream in = connection.getInputStream()) {
 					copy(in, pending, code == 206);
 				}
