@@ -1,0 +1,151 @@
+package ru.deelter.absolutecinema.client.screen;
+
+import net.minecraft.resources.Identifier;
+import net.minecraft.world.phys.Vec3;
+import ru.deelter.absolutecinema.client.media.MediaCache;
+import ru.deelter.absolutecinema.client.media.MediaPlayer;
+import ru.deelter.absolutecinema.sync.MediaInfo;
+import ru.deelter.absolutecinema.sync.Phase;
+import ru.deelter.absolutecinema.sync.ScreenInfo;
+import ru.deelter.absolutecinema.sync.ScreenStatus;
+import ru.deelter.absolutecinema.sync.Timeline;
+
+import java.util.List;
+import java.util.UUID;
+
+/** A screen as this client knows it. Main thread only. */
+public final class ClientScreen {
+
+	/** Another viewer, for the bar with heads. */
+	public record Viewer(UUID player, long positionNanos, boolean ready) {
+	}
+
+	public ScreenInfo info;
+	public int generation;
+	public MediaInfo media;
+	public Phase phase = Phase.IDLE;
+	public Timeline timeline = Timeline.paused(0, 0, 0, false);
+	public ScreenStatus status = ScreenStatus.NONE;
+	public float statusProgress;
+	public List<Viewer> viewers = List.of();
+
+	MediaCache.Download download;
+	MediaPlayer player;
+	boolean readySent;
+	int ticksToReport;
+
+	public Identifier videoTexture;
+	public Identifier coverTexture;
+	public boolean coverRequested;
+	/** When it appeared and when it started to vanish, for the pop animation; 0 = no animation. */
+	public long appearNanos;
+	public long vanishNanos;
+	/** When the crosshair came onto the handle, 0 while it is elsewhere; and how lit the handle is, 0..1. */
+	/** Watching on your own: this timeline, in local time, instead of the server's. Null when in sync. */
+	public Timeline solo;
+	/** Part of the screen is inside solid blocks: it is then drawn through them, and only then. */
+	public boolean inBlocks;
+	public long handleHoverNanos;
+	public float handleGlow;
+
+	ClientScreen(ScreenInfo info) {
+		this.info = info;
+	}
+
+	public UUID id() {
+		return info.id();
+	}
+
+	public Vec3 center() {
+		return new Vec3(info.x(), info.y(), info.z());
+	}
+
+	public MediaPlayer player() {
+		return player;
+	}
+
+	public MediaCache.Download download() {
+		return download;
+	}
+
+	/** The way the front looks, a unit vector. */
+	public Vec3 front() {
+		double yaw = Math.toRadians(info.yaw());
+		double pitch = Math.toRadians(info.pitch());
+		return new Vec3(-Math.sin(yaw) * Math.cos(pitch), -Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch));
+	}
+
+	/**
+	 * Where a ray from {@code from} along {@code direction} meets the screen, as (u, v) in 0..1 from its top left,
+	 * or null if it misses or hits the back.
+	 */
+	public double[] hit(Vec3 from, Vec3 direction, double reach) {
+		double[] point = plane(from, direction, reach);
+		return point != null && point[0] >= 0 && point[0] <= 1 && point[1] >= 0 && point[1] <= 1 ? point : null;
+	}
+
+	/** Whether a corner or the middle of the screen is inside a block you would collide with. */
+	public boolean insideBlocks(net.minecraft.world.level.Level level) {
+		double yaw = Math.toRadians(info.yaw());
+		Vec3 normal = front();
+		Vec3 right = new Vec3(Math.cos(yaw), 0, Math.sin(yaw));
+		Vec3 up = normal.cross(right).normalize();
+		Vec3 c = center();
+		double hw = info.width() / 2.0 * 0.95;
+		double hh = info.height() / 2.0 * 0.95;
+		for (int sx = -1; sx <= 1; sx++) {
+			for (int sy = -1; sy <= 1; sy++) {
+				Vec3 p = c.add(right.scale(sx * hw)).add(up.scale(sy * hh));
+				net.minecraft.core.BlockPos pos = net.minecraft.core.BlockPos.containing(p);
+				if (!level.getBlockState(pos).getCollisionShape(level, pos).isEmpty()) {
+					return true;
+				}
+			}
+		}
+		return false;
+	}
+
+	/** Size of the grab handle under a player's own screen, in blocks, the way it is drawn. */
+	public static final float HANDLE_GAP = 0.12F;
+	public static final float HANDLE_HEIGHT = 0.07F;
+
+	/** Width of the handle: a third of the screen, but always easy to aim at. */
+	public float handleWidth() {
+		return Math.clamp(info.width() * 0.3F, 0.35F, 2.5F);
+	}
+
+	/** @return distance to the handle under the screen if the ray hits it, else -1 */
+	public double hitHandle(Vec3 from, Vec3 direction, double reach) {
+		double[] point = plane(from, direction, reach);
+		if (point == null) {
+			return -1;
+		}
+		// back to blocks from the screen's middle; a little extra all around, it is small
+		double x = (point[0] - 0.5) * info.width();
+		double below = (point[1] - 1.0) * info.height();
+		double slack = 0.05;
+		boolean inside = Math.abs(x) <= handleWidth() / 2 + slack
+				&& below >= HANDLE_GAP - slack && below <= HANDLE_GAP + HANDLE_HEIGHT + slack;
+		return inside ? point[2] : -1;
+	}
+
+	/** Where the ray meets the screen's plane, as (u, v, distance), u and v not limited to the screen. */
+	private double[] plane(Vec3 from, Vec3 direction, double reach) {
+		Vec3 normal = front();
+		double facing = direction.dot(normal);
+		if (facing >= -1e-4) {
+			return null;
+		}
+		double t = center().subtract(from).dot(normal) / facing;
+		if (t < 0 || t > reach) {
+			return null;
+		}
+		Vec3 point = from.add(direction.scale(t)).subtract(center());
+		double yaw = Math.toRadians(info.yaw());
+		Vec3 right = new Vec3(Math.cos(yaw), 0, Math.sin(yaw));
+		Vec3 up = normal.cross(right).normalize();
+		double u = point.dot(right) / info.width() + 0.5;
+		double v = 0.5 - point.dot(up) / info.height();
+		return new double[]{u, v, t};
+	}
+}

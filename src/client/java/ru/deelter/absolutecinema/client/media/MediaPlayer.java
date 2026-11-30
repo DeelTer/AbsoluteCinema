@@ -1,0 +1,276 @@
+package ru.deelter.absolutecinema.client.media;
+
+import ru.deelter.absolutecinema.AbsoluteCinema;
+import ru.deelter.absolutecinema.client.config.ClientConfig;
+import ru.deelter.absolutecinema.sync.DriftCorrector;
+
+import java.io.IOException;
+import java.nio.file.Path;
+
+/**
+ * Plays one media file in step with the server's timeline.
+ * <p>
+ * The clock is the audio output, or the wall clock for media without sound. Every tick the screen tells the
+ * player where the server is; {@link DriftCorrector} decides: nothing, a small speed change, or a seek. A seek
+ * restarts the decoders a little ahead of the target, by how much the last seek landed late, so slow starts on a
+ * weak machine don't chase the timeline forever.
+ */
+public final class MediaPlayer implements AutoCloseable {
+
+	private static final long MIN_LEAD = 150_000_000L;
+	private static final long MAX_LEAD = 4_000_000_000L;
+	private static final long SETTLE = 1_500_000_000L;
+
+	private final Path ffmpeg;
+	private final MediaCache.Download download;
+	private final boolean audioOnly;
+	private final int width;
+	private final int height;
+	private final long durationNanos;
+	/** A live stream: starts at the live edge, never seeks, a resume jumps back to the edge. */
+	private final boolean live;
+
+	private static final int POOL = 5;
+
+	private VideoDecoder video;
+	private java.util.concurrent.ArrayBlockingQueue<java.nio.ByteBuffer> pool;
+	private AudioOutput audio;
+	private boolean paused = true;
+	private long playAtLocal;
+	private float rate = 1F;
+	/** For media without sound: position at {@link #wallAnchor}. */
+	private long wallPosition;
+	private long wallAnchor;
+	private long lead = 300_000_000L;
+	private long lastSeekLocal;
+	private boolean measureLanding;
+	private boolean ended;
+	private String error;
+
+	public MediaPlayer(Path ffmpeg, MediaCache.Download download, boolean audioOnly, int width, int height,
+	                   long durationNanos) {
+		this(ffmpeg, download, audioOnly, width, height, durationNanos, false);
+	}
+
+	public MediaPlayer(Path ffmpeg, MediaCache.Download download, boolean audioOnly, int width, int height,
+	                   long durationNanos, boolean live) {
+		this.live = live;
+		this.ffmpeg = ffmpeg;
+		this.download = download;
+		this.audioOnly = audioOnly;
+		this.width = width;
+		this.height = height;
+		this.durationNanos = durationNanos;
+	}
+
+	public int width() {
+		return width;
+	}
+
+	public int height() {
+		return height;
+	}
+
+	public boolean audioOnly() {
+		return audioOnly;
+	}
+
+	public String error() {
+		return error;
+	}
+
+	public boolean started() {
+		return video != null || audio != null;
+	}
+
+	/**
+	 * @param target      where the server says playback is, media nanoseconds
+	 * @param paused      server timeline paused, or not started yet
+	 * @param playAtLocal local {@link System#nanoTime()} at which a scheduled start happens, 0 for now
+	 */
+	public void sync(long target, boolean paused, long playAtLocal) {
+		long now = System.nanoTime();
+		if (live) {
+			syncLive(paused, now);
+			return;
+		}
+		if (!started()) {
+			restart(paused || playAtLocal > now ? target : target + lead, paused, playAtLocal);
+			return;
+		}
+		if (playAtLocal > now) {
+			// scheduled start: sit on the first frame, the audio thread starts on the exact moment
+			if (Math.abs(position() - target) > 50_000_000L) {
+				restart(target, false, playAtLocal);
+			} else if (this.paused || this.playAtLocal != playAtLocal) {
+				resume(playAtLocal);
+			}
+			return;
+		}
+		if (now - lastSeekLocal < SETTLE) {
+			applyPause(paused);
+			return;
+		}
+		long local = position();
+		if (measureLanding && !paused) {
+			measureLanding = false;
+			long late = target - local;
+			lead = Math.clamp(lead + late, MIN_LEAD, MAX_LEAD);
+		}
+		DriftCorrector.Action action = ClientConfig.get().driftCorrector().decide(target, local, paused);
+		switch (action) {
+			case DriftCorrector.Seek seek -> restart(paused ? seek.positionNanos() : seek.positionNanos() + lead,
+					paused, 0);
+			case DriftCorrector.Rate r -> {
+				applyPause(false);
+				setRate((float) r.rate());
+			}
+			case DriftCorrector.None none -> applyPause(paused);
+		}
+	}
+
+	private void syncLive(boolean paused, long now) {
+		if (!started()) {
+			restart(-1, paused, 0);
+			return;
+		}
+		if (paused) {
+			applyPause(true);
+			return;
+		}
+		// back from a pause, or the stream broke off: start again at the live edge
+		boolean broken = ended() && now - lastSeekLocal > 3_000_000_000L;
+		if (this.paused || broken) {
+			restart(-1, false, 0);
+		}
+	}
+
+	private void restart(long position, boolean paused, long playAtLocal) {
+		closeDecoders();
+		long start = live ? -1 : durationNanos > 0 ? Math.clamp(position, 0, Math.max(0, durationNanos - 200_000_000L))
+				: Math.max(0, position);
+		ended = false;
+		try {
+			String input = download.input();
+			ClientConfig config = ClientConfig.get();
+			if (!audioOnly) {
+				if (pool == null) {
+					pool = new java.util.concurrent.ArrayBlockingQueue<>(POOL);
+					for (int i = 0; i < POOL; i++) {
+						pool.add(java.nio.ByteBuffer.allocateDirect(width * height * 4));
+					}
+				}
+				video = new VideoDecoder(ffmpeg, input, start, width, height, config.fps, config.hardwareDecoding,
+						pool);
+			}
+			audio = new AudioOutput(ffmpeg, input, start, config.spatialAudio);
+			error = null;
+		} catch (IOException e) {
+			error = e.getMessage();
+			AbsoluteCinema.LOGGER.warn("Cannot start FFmpeg", e);
+			closeDecoders();
+		}
+		wallPosition = start;
+		wallAnchor = System.nanoTime();
+		lastSeekLocal = wallAnchor;
+		measureLanding = !paused && playAtLocal == 0;
+		this.paused = true;
+		setRate(1F);
+		if (!paused) {
+			resume(playAtLocal);
+		}
+	}
+
+	private void applyPause(boolean pause) {
+		if (pause && !paused) {
+			wallPosition = position();
+			wallAnchor = System.nanoTime();
+			paused = true;
+			if (audio != null) {
+				audio.pause();
+			}
+		} else if (!pause && paused) {
+			resume(0);
+		}
+	}
+
+	private void resume(long atLocal) {
+		long now = System.nanoTime();
+		wallPosition = position();
+		wallAnchor = Math.max(now, atLocal);
+		paused = false;
+		playAtLocal = atLocal;
+		if (audio != null) {
+			audio.play(atLocal);
+		}
+	}
+
+	private void setRate(float newRate) {
+		if (Math.abs(newRate - rate) < 0.001F) {
+			return;
+		}
+		wallPosition = position();
+		wallAnchor = Math.max(System.nanoTime(), wallAnchor);
+		rate = newRate;
+		if (audio != null) {
+			audio.setPitch(newRate);
+		}
+	}
+
+	/** Media position now. */
+	public long position() {
+		if (audio != null && audio.usable()) {
+			return audio.position();
+		}
+		long now = System.nanoTime();
+		if (paused || now < wallAnchor) {
+			return wallPosition;
+		}
+		long pos = wallPosition + (long) ((now - wallAnchor) * rate);
+		return durationNanos > 0 ? Math.min(pos, durationNanos) : pos;
+	}
+
+	public boolean ended() {
+		return ended || video != null && video.ended() && (audio == null || audio.ended());
+	}
+
+	/** The frame to show now, or null if the last one still stands. Give it back with {@link #recycle}. */
+	public VideoDecoder.Frame frame() {
+		return video == null ? null : video.take(position());
+	}
+
+	public void recycle(VideoDecoder.Frame frame) {
+		// into the shared pool, even if the decoder that made it is gone after a seek
+		if (pool != null) {
+			pool.offer(frame.pixels());
+		}
+	}
+
+	public void setVolume(float gain) {
+		if (audio != null) {
+			audio.setGain(gain);
+		}
+	}
+
+	public void setSoundPosition(boolean positional, double x, double y, double z, float reference, float max) {
+		if (audio != null) {
+			audio.setPosition(positional, (float) x, (float) y, (float) z, reference, max);
+		}
+	}
+
+	private void closeDecoders() {
+		if (video != null) {
+			video.close();
+			video = null;
+		}
+		if (audio != null) {
+			audio.close();
+			audio = null;
+		}
+	}
+
+	@Override
+	public void close() {
+		closeDecoders();
+	}
+}

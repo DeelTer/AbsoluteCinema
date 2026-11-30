@@ -1,0 +1,321 @@
+package ru.deelter.absolutecinema.plugin.relay;
+
+import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import org.slf4j.Logger;
+import ru.deelter.absolutecinema.plugin.tools.Tool;
+import ru.deelter.absolutecinema.plugin.tools.ToolManager;
+import ru.deelter.absolutecinema.sync.ScreenStatus;
+
+import java.io.IOException;
+import java.net.URI;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import java.time.Duration;
+import java.util.Comparator;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Semaphore;
+import java.util.function.Supplier;
+import java.util.stream.Stream;
+
+/**
+ * Turns a {@link MediaSource} into a file on the relay. Asking twice for the same source while it loads gives
+ * the same future; a source loaded before comes straight from the cache.
+ * <p>
+ * What players get is always a file this server wrote: from sites yt-dlp knows it is remuxed, from any other
+ * link it is decoded and encoded again, and every cover picture is drawn again as a small JPEG.
+ */
+public final class MediaImporter implements AutoCloseable {
+
+	/** Hears how an import goes, from any thread. */
+	@FunctionalInterface
+	public interface Listener {
+		void status(ScreenStatus status, float progress);
+	}
+
+	private final Logger logger;
+	private final ToolManager tools;
+	private final MediaLibrary library;
+	private final Supplier<Set<String>> pinned;
+	private final ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor();
+	private final Map<String, CompletableFuture<MediaEntry>> loading = new ConcurrentHashMap<>();
+	private final Map<String, Listener> listeners = new ConcurrentHashMap<>();
+	private final SpotifyResolver spotify = new SpotifyResolver();
+	private final SafeHttp safeHttp = new SafeHttp();
+	private volatile ImportSettings settings;
+	private volatile Semaphore slots;
+
+	public MediaImporter(Logger logger, ToolManager tools, MediaLibrary library, Supplier<Set<String>> pinned,
+	                     ImportSettings settings) {
+		this.logger = logger;
+		this.tools = tools;
+		this.library = library;
+		this.pinned = pinned;
+		configure(settings);
+	}
+
+	public void configure(ImportSettings settings) {
+		this.settings = settings;
+		this.slots = new Semaphore(settings.parallelImports());
+	}
+
+	public ImportSettings settings() {
+		return settings;
+	}
+
+	public MediaLibrary library() {
+		return library;
+	}
+
+	/** @param listener told about progress; with a load already running, it replaces the earlier listener */
+	public CompletableFuture<MediaEntry> load(MediaSource source, Listener listener) {
+		MediaEntry cached = library.find(source.key());
+		if (cached != null) {
+			library.touch(source.key());
+			if (cached.cover().endsWith(".jpg")) {
+				// imported by an older version: the game only reads PNG
+				return CompletableFuture.supplyAsync(() -> pngCover(cached), executor);
+			}
+			return CompletableFuture.completedFuture(cached);
+		}
+		if (listener != null) {
+			listeners.put(source.key(), listener);
+		}
+		return loading.computeIfAbsent(source.key(), key -> CompletableFuture
+				.supplyAsync(() -> {
+					Semaphore gate = slots;
+					try {
+						gate.acquire();
+						try {
+							return importNow(source);
+						} finally {
+							gate.release();
+						}
+					} catch (InterruptedException e) {
+						Thread.currentThread().interrupt();
+						throw new CompletionException(new IOException("Interrupted"));
+					} catch (IOException e) {
+						throw new CompletionException(e);
+					}
+				}, executor)
+				.whenComplete((entry, error) -> {
+					loading.remove(key);
+					listeners.remove(key);
+				}));
+	}
+
+	private void report(MediaSource source, ScreenStatus status, float progress) {
+		Listener listener = listeners.get(source.key());
+		if (listener != null) {
+			listener.status(status, progress);
+		}
+	}
+
+	private MediaEntry importNow(MediaSource source) throws IOException {
+		if (source.live()) {
+			throw new YtDlp.LiveException();
+		}
+		Path ffmpegPath = tools.require(Tool.FFMPEG);
+		Ffmpeg ffmpeg = new Ffmpeg(ffmpegPath);
+		if (source.kind() == MediaSource.Kind.LOCAL) {
+			return importLocal(source, ffmpeg);
+		}
+		ImportSettings settings = this.settings;
+		library.makeRoom(settings.maxFileBytes(), pinned.get());
+		Path work = Files.createTempDirectory(library.folder().getParent(), "import-");
+		try {
+			report(source, ScreenStatus.DOWNLOADING, 0);
+			Path media;
+			Path picture;
+			String title;
+			String artist;
+			boolean audioOnly = source.audioOnly();
+			if (source.kind() == MediaSource.Kind.DIRECT) {
+				Path raw = work.resolve("download.bin");
+				safeHttp.download(URI.create(source.target()), raw, settings.maxFileBytes(), Duration.ofMinutes(30));
+				report(source, ScreenStatus.CONVERTING, 0);
+				Ffmpeg.Probe probe = ffmpeg.probe(raw);
+				if (!probe.video() && !probe.audio()) {
+					throw new IOException("the link is not a video or audio file");
+				}
+				audioOnly = !probe.video();
+				media = work.resolve(audioOnly ? "out.m4a" : "out.mp4");
+				if (audioOnly) {
+					ffmpeg.transcodeAudio(raw, media, settings.maxDurationSeconds());
+				} else {
+					ffmpeg.transcodeVideo(raw, media, settings.maxHeight(), settings.maxDurationSeconds());
+				}
+				picture = probe.attachedPicture() ? raw : null;
+				String path = URI.create(source.target()).getPath();
+				title = path == null || path.isBlank() ? source.target() : path.substring(path.lastIndexOf('/') + 1);
+				artist = URI.create(source.target()).getHost();
+			} else {
+				YtDlp ytDlp = new YtDlp(tools.requireCommand(Tool.YT_DLP), ffmpegPath,
+						tools.status(Tool.DENO).ready() ? tools.status(Tool.DENO).path() : null);
+				String target = source.target();
+				SpotifyResolver.Track spotifyTrack = null;
+				if (source.kind() == MediaSource.Kind.SPOTIFY) {
+					spotifyTrack = spotify.resolve(source.target());
+					target = SpotifyResolver.searchTarget(spotifyTrack, settings.spotifySearch());
+				}
+				YtDlp.Result result = ytDlp.download(target, work, audioOnly, settings,
+						progress -> report(source, ScreenStatus.DOWNLOADING, (float) progress));
+				report(source, ScreenStatus.CONVERTING, 0);
+				Ffmpeg.Probe probe = ffmpeg.probe(result.media());
+				if (!probe.audio() && !probe.video()) {
+					throw new IOException("the downloaded file has no audio or video");
+				}
+				audioOnly = audioOnly || !probe.video();
+				media = work.resolve(audioOnly ? "out.m4a" : "out.mp4");
+				ffmpeg.fastStart(result.media(), media);
+				picture = result.thumbnail();
+				JsonObject info = result.info();
+				title = string(info, "track", string(info, "title", source.kind().label()));
+				artist = string(info, "artist", artists(info, string(info, "creator",
+						string(info, "uploader", string(info, "channel", "")))));
+				if (spotifyTrack != null) {
+					title = spotifyTrack.title();
+					artist = spotifyTrack.artist().isBlank() ? artist : spotifyTrack.artist();
+					if (!spotifyTrack.coverUrl().isBlank()) {
+						try {
+							Path spotifyCover = work.resolve("spotify-cover.bin");
+							safeHttp.download(URI.create(spotifyTrack.coverUrl()), spotifyCover, 8L << 20,
+									Duration.ofSeconds(30));
+							picture = spotifyCover;
+						} catch (IOException e) {
+							logger.debug("No Spotify cover: {}", e.getMessage());
+						}
+					}
+				}
+			}
+			long duration = ffmpeg.probe(media).durationNanos();
+			if (duration > settings.maxDurationSeconds() * 1_000_000_000L) {
+				throw new IOException("longer than sources.max-duration-minutes");
+			}
+			String extension = audioOnly ? ".m4a" : ".mp4";
+			if (!library.makeRoom(Files.size(media), pinned.get())) {
+				throw new IOException("cache is full of media in use: raise relay.cache-limit-mb");
+			}
+			String cover = "";
+			if (picture != null) {
+				try {
+					Path coverOut = work.resolve("cover-final.png");
+					ffmpeg.cover(picture, coverOut);
+					Files.move(coverOut, library.folder().resolve(source.key() + ".png"),
+							StandardCopyOption.REPLACE_EXISTING);
+					cover = "media/" + source.key() + ".png";
+				} catch (IOException e) {
+					logger.debug("No cover for {}: {}", source.key(), e.getMessage());
+				}
+			}
+			Files.move(media, library.folder().resolve(source.key() + extension), StandardCopyOption.REPLACE_EXISTING);
+			MediaEntry entry = new MediaEntry(source.key(), "media/" + source.key() + extension, cover,
+					trim(title), trim(artist), duration, audioOnly, source.kind().label());
+			library.save(entry);
+			return entry;
+		} finally {
+			deleteTree(work);
+		}
+	}
+
+	private MediaEntry pngCover(MediaEntry entry) {
+		try {
+			Path jpg = library.folder().resolve(entry.key() + ".jpg");
+			Path png = library.folder().resolve(entry.key() + ".png");
+			new Ffmpeg(tools.require(Tool.FFMPEG)).cover(jpg, png);
+			Files.deleteIfExists(jpg);
+			MediaEntry upgraded = new MediaEntry(entry.key(), entry.file(), "media/" + entry.key() + ".png", entry.title(),
+					entry.artist(), entry.durationNanos(), entry.audioOnly(), entry.source());
+			library.save(upgraded);
+			return upgraded;
+		} catch (IOException e) {
+			logger.debug("Cannot convert the cover of {}: {}", entry.key(), e.getMessage());
+			return entry;
+		}
+	}
+
+	/** A file the admin put in the media folder: only described, never changed. */
+	private MediaEntry importLocal(MediaSource source, Ffmpeg ffmpeg) throws IOException {
+		Path file = library.folder().resolve(source.target());
+		if (!Files.isRegularFile(file)) {
+			throw new IOException("no such file in the media folder");
+		}
+		Ffmpeg.Probe probe = ffmpeg.probe(file);
+		String stem = source.key();
+		MediaEntry entry = new MediaEntry(stem, "media/" + source.target(), "", stem, "", probe.durationNanos(),
+				!probe.video(), MediaSource.Kind.LOCAL.label());
+		library.save(entry);
+		return entry;
+	}
+
+	private static String string(JsonObject json, String key, String fallback) {
+		JsonElement value = json.get(key);
+		return value != null && value.isJsonPrimitive() && !value.getAsString().isBlank() ? value.getAsString() : fallback;
+	}
+
+	private static String artists(JsonObject json, String fallback) {
+		JsonElement value = json.get("artists");
+		if (value instanceof JsonArray array && !array.isEmpty()) {
+			StringBuilder names = new StringBuilder();
+			for (JsonElement name : array) {
+				if (!names.isEmpty()) {
+					names.append(", ");
+				}
+				names.append(name.getAsString());
+			}
+			return names.toString();
+		}
+		return fallback;
+	}
+
+	private static String trim(String value) {
+		String clean = value == null ? "" : value.replaceAll("[\\p{Cntrl}]", " ").strip();
+		return clean.length() > 120 ? clean.substring(0, 120) : clean;
+	}
+
+	private static void deleteTree(Path root) {
+		try (Stream<Path> files = Files.walk(root)) {
+			for (Path file : files.sorted(Comparator.reverseOrder()).toList()) {
+				Files.deleteIfExists(file);
+			}
+		} catch (IOException ignored) {
+			// temp folder, cleaned on next start
+		}
+	}
+
+	/** @return whether a failed load means the source is live, to be relayed instead of downloaded */
+	public static boolean isLive(Throwable error) {
+		Throwable cause = error;
+		while (cause != null) {
+			if (cause instanceof YtDlp.LiveException) {
+				return true;
+			}
+			cause = cause.getCause();
+		}
+		return false;
+	}
+
+	/** Removes leftovers of imports that a crash or stop interrupted. */
+	public static void cleanTemp(Path relayRoot) {
+		try (Stream<Path> files = Files.list(relayRoot)) {
+			for (Path dir : files.filter(f -> f.getFileName().toString().startsWith("import-")).toList()) {
+				deleteTree(dir);
+			}
+		} catch (IOException ignored) {
+			// nothing to clean
+		}
+	}
+
+	@Override
+	public void close() {
+		executor.shutdownNow();
+	}
+}

@@ -1,0 +1,410 @@
+package ru.deelter.absolutecinema.client.gui;
+
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.components.AbstractSliderButton;
+import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.gui.components.EditBox;
+import net.minecraft.client.gui.components.Tooltip;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.network.chat.Component;
+import ru.deelter.absolutecinema.client.config.ClientConfig;
+import ru.deelter.absolutecinema.client.net.ServerLink;
+import ru.deelter.absolutecinema.client.screen.ClientScreen;
+import ru.deelter.absolutecinema.client.screen.ScreenRegistry;
+import ru.deelter.absolutecinema.sync.Phase;
+import ru.deelter.absolutecinema.sync.Protocol;
+import ru.deelter.absolutecinema.sync.Wire;
+
+import java.util.UUID;
+
+/**
+ * The one menu of the mod. Opened on a screen (right click, or {@code /cinema} while looking at one) it controls
+ * that screen: paste a link, play or queue it, pause, seek, loop, volume, and hide or remove it. Opened anywhere
+ * else it puts up a new screen: your own one in front of you, or, for admins, a screen of the server on the block
+ * you look at, flat or curved.
+ */
+public final class CinemaMenu extends Screen {
+
+	private static final int WIDTH = 300;
+	private static final int ROW = 24;
+	private static final int ACCENT = 0xFFFFD700;
+	private static final int TEXT = 0xFFC7B9A6;
+	private static final float[] CURVES = {0F, 30F, 60F, 90F};
+	private static final float[][] ASPECTS = {{16, 9}, {21, 9}, {4, 3}, {1, 1}};
+	private static final String[] ASPECT_NAMES = {"16:9", "21:9", "4:3", "1:1"};
+
+	private final ServerLink link;
+	private final ClientScreen target;
+	private EditBox linkBox;
+	private EditBox nameBox;
+	// create mode
+	private boolean serverKind;
+	private int curveIndex;
+	private int aspectIndex;
+	private float createWidth = 2.4F;
+	private int rebuildIn = -1;
+
+	public CinemaMenu(ServerLink link, ClientScreen target) {
+		super(Component.translatable("absolutecinema.menu.title"));
+		this.link = link;
+		this.target = target;
+	}
+
+	@Override
+	protected void init() {
+		int left = (width - WIDTH) / 2;
+		int top = Math.max(20, height / 2 - 90);
+		if (target != null) {
+			initScreenMode(left, top + 30);
+		} else {
+			initCreateMode(left, top + 30);
+		}
+	}
+
+	// controlling a screen
+
+	private boolean mayControl() {
+		ServerLink.Rights rights = link.rights();
+		if (target.info.locked()) {
+			return rights.admin();
+		}
+		if (target.info.personal()) {
+			Minecraft mc = Minecraft.getInstance();
+			return mc.player != null && mc.player.getUUID().equals(target.info.owner()) || rights.admin();
+		}
+		return rights.control() || rights.admin();
+	}
+
+	private boolean own() {
+		Minecraft mc = Minecraft.getInstance();
+		return target.info.personal() && mc.player != null && mc.player.getUUID().equals(target.info.owner());
+	}
+
+	private void initScreenMode(int left, int y) {
+		boolean control = mayControl();
+		// without rights a click starts a vote among those nearby, when the server allows votes
+		boolean shared = control || link.rights().votes() && !target.info.personal() && !target.info.locked();
+		boolean solo = target.solo != null;
+		boolean media = target.media != null;
+		ScreenRegistry registry = ScreenRegistry.INSTANCE;
+
+		linkBox = new EditBox(font, left, y, WIDTH - 104, 20, Component.translatable("absolutecinema.menu.link"));
+		linkBox.setMaxLength(2000);
+		linkBox.setHint(Component.translatable("absolutecinema.menu.link_hint"));
+		linkBox.active = shared;
+		addRenderableWidget(linkBox);
+		addRenderableWidget(Button.builder(Component.translatable("absolutecinema.menu.open"), b -> play(false))
+				.bounds(left + WIDTH - 100, y, 48, 20)
+				.tooltip(Tooltip.create(Component.translatable(control ? "absolutecinema.menu.open_tip"
+						: "absolutecinema.menu.vote_tip"))).build()).active = shared;
+		addRenderableWidget(Button.builder(Component.translatable("absolutecinema.menu.queue"), b -> play(true))
+				.bounds(left + WIDTH - 48, y, 48, 20)
+				.tooltip(Tooltip.create(Component.translatable("absolutecinema.menu.queue_tip"))).build())
+				.active = shared && media;
+
+		y += ROW;
+		int quarter = (WIDTH - 12) / 4;
+		boolean playing = solo ? !target.solo.paused()
+				: target.phase == Phase.PLAYING || target.phase == Phase.LOADING;
+		addRenderableWidget(Button.builder(Component.translatable(playing
+						? "absolutecinema.menu.pause" : "absolutecinema.menu.resume"), b -> {
+					if (solo) {
+						registry.soloPause(target, playing);
+						rebuildIn = 1;
+					} else {
+						control(playing ? Protocol.ACTION_PAUSE : Protocol.ACTION_RESUME, 0);
+					}
+				}).bounds(left, y, quarter, 20).build()).active = media && (solo || shared);
+		addRenderableWidget(Button.builder(Component.translatable("absolutecinema.menu.skip"),
+				b -> control(Protocol.ACTION_SKIP, 0)).bounds(left + quarter + 4, y, quarter, 20).build())
+				.active = shared && media && !solo;
+		boolean loop = target.timeline.loop();
+		addRenderableWidget(Button.builder(Component.translatable(loop
+						? "absolutecinema.menu.loop_on" : "absolutecinema.menu.loop_off"),
+				b -> {
+					control(loop ? Protocol.ACTION_LOOP_OFF : Protocol.ACTION_LOOP_ON, 0);
+					// show it at once; the server's timeline confirms a moment later
+					var t = target.timeline;
+					target.timeline = new ru.deelter.absolutecinema.sync.Timeline(t.anchorPositionNanos(),
+							t.anchorServerNanos(), t.rate(), t.paused(), t.durationNanos(), !loop);
+					rebuildIn = 1;
+				})
+				.bounds(left + (quarter + 4) * 2, y, quarter, 20).build()).active = control;
+		addRenderableWidget(Button.builder(Component.translatable("absolutecinema.menu.clear"),
+				b -> control(Protocol.ACTION_STOP, 0)).bounds(left + (quarter + 4) * 3, y, quarter, 20)
+				.tooltip(Tooltip.create(Component.translatable("absolutecinema.menu.clear_tip"))).build())
+				.active = shared && media && !solo;
+
+		y += ROW;
+		long duration = media ? target.media.durationNanos() : 0;
+		if (duration > 0) {
+			long position = target.player() != null ? target.player().position()
+					: solo ? target.solo.positionAt(System.nanoTime()) : target.timeline.anchorPositionNanos();
+			AbstractSliderButton seek = new AbstractSliderButton(left, y, WIDTH, 20, Component.empty(),
+					Math.clamp((double) position / duration, 0.0, 1.0)) {
+				{
+					updateMessage();
+				}
+
+				@Override
+				protected void updateMessage() {
+					setMessage(Component.translatable(solo ? "absolutecinema.menu.seek_solo" : "absolutecinema.menu.seek",
+							time((long) (value * duration)), time(duration)));
+				}
+
+				@Override
+				protected void applyValue() {
+					long to = (long) (value * duration);
+					if (solo) {
+						registry.soloSeek(target, to);
+					} else {
+						control(Protocol.ACTION_SEEK, to);
+					}
+				}
+			};
+			seek.active = solo || shared;
+			addRenderableWidget(seek);
+			y += ROW;
+		}
+
+		int half = (WIDTH - 4) / 2;
+		addRenderableWidget(Button.builder(Component.translatable(solo
+						? "absolutecinema.menu.rejoin" : "absolutecinema.menu.solo"), b -> {
+					if (solo) {
+						registry.rejoin(target);
+					} else {
+						registry.goSolo(target);
+					}
+					rebuildIn = 1;
+				}).bounds(left, y, half, 20)
+				.tooltip(Tooltip.create(Component.translatable(solo
+						? "absolutecinema.menu.rejoin_tip" : "absolutecinema.menu.solo_tip"))).build())
+				.active = media && !target.media.live();
+		ClientConfig config = ClientConfig.get();
+		addRenderableWidget(new AbstractSliderButton(left + half + 4, y, half, 20, Component.empty(),
+				config.volume / 500.0) {
+			{
+				updateMessage();
+			}
+
+			@Override
+			protected void updateMessage() {
+				setMessage(Component.translatable("absolutecinema.menu.volume", Math.round(value * 500)));
+			}
+
+			@Override
+			protected void applyValue() {
+				config.volume = (int) Math.round(value * 500);
+				config.save();
+			}
+		});
+
+		y += ROW;
+		if (own() || !target.info.personal() && link.rights().admin()) {
+			addRenderableWidget(Button.builder(Component.translatable("absolutecinema.menu.remove"),
+					b -> {
+						control(Protocol.ACTION_REMOVE, 0);
+						onClose();
+					}).bounds(left, y, half, 20).build());
+		}
+		if (target.info.personal() && !own()) {
+			UUID owner = target.info.owner();
+			addRenderableWidget(Button.builder(Component.translatable("absolutecinema.menu.hide",
+							target.info.ownerName()), b -> {
+						config.hiddenOwners.add(owner.toString());
+						config.save();
+						registry.refreshHidden();
+						onClose();
+					}).bounds(left, y, half, 20)
+					.tooltip(Tooltip.create(Component.translatable("absolutecinema.menu.hide_tip"))).build());
+		}
+		addRenderableWidget(Button.builder(Component.translatable("absolutecinema.menu.new_screen"),
+				b -> Minecraft.getInstance().gui.setScreen(new CinemaMenu(link, null)))
+				.bounds(left + half + 4, y, half, 20).build());
+		setInitialFocus(linkBox);
+	}
+
+
+	private void play(boolean queue) {
+		String value = linkBox.getValue().strip();
+		if (value.isEmpty()) {
+			return;
+		}
+		UUID id = target.id();
+		link.send(Protocol.C_PLAY, out -> {
+			Wire.writeUuid(out, id);
+			out.writeBoolean(queue);
+			out.writeUTF(value.length() > 2000 ? value.substring(0, 2000) : value);
+		});
+		onClose();
+	}
+
+	private void control(byte action, long argument) {
+		UUID id = target.id();
+		link.send(Protocol.C_CONTROL, out -> {
+			Wire.writeUuid(out, id);
+			out.writeByte(action);
+			out.writeLong(argument);
+		});
+		if (action != Protocol.ACTION_SEEK) {
+			// the buttons show the old state until the server answers: rebuild a moment later
+			rebuildIn = 6;
+		}
+	}
+
+	private void rebuild() {
+		clearWidgets();
+		init();
+	}
+
+	// creating a screen
+
+	private void initCreateMode(int left, int y) {
+		ServerLink.Rights rights = link.rights();
+		serverKind = serverKind && rights.admin();
+		int half = (WIDTH - 4) / 2;
+		Button kind = Button.builder(kindLabel(), b -> {
+					serverKind = !serverKind;
+					rebuild();
+				}).bounds(left, y, WIDTH, 20)
+				.tooltip(Tooltip.create(Component.translatable(serverKind
+						? "absolutecinema.menu.kind_server_tip" : "absolutecinema.menu.kind_own_tip"))).build();
+		kind.active = rights.admin() && rights.ownScreens();
+		addRenderableWidget(kind);
+
+		y += ROW;
+		addRenderableWidget(Button.builder(curveLabel(), b -> {
+			curveIndex = (curveIndex + 1) % CURVES.length;
+			b.setMessage(curveLabel());
+		}).bounds(left, y, half, 20).build());
+		addRenderableWidget(Button.builder(aspectLabel(), b -> {
+			aspectIndex = (aspectIndex + 1) % ASPECTS.length;
+			b.setMessage(aspectLabel());
+		}).bounds(left + half + 4, y, half, 20).build());
+
+		y += ROW;
+		float max = serverKind ? 32F : 8F;
+		createWidth = Math.min(createWidth, max);
+		addRenderableWidget(new AbstractSliderButton(left, y, WIDTH, 20, Component.empty(),
+				(createWidth - 1F) / (max - 1F)) {
+			{
+				updateMessage();
+			}
+
+			@Override
+			protected void updateMessage() {
+				setMessage(Component.translatable("absolutecinema.menu.width",
+						String.format(java.util.Locale.ROOT, "%.1f", 1F + value * (max - 1F))));
+			}
+
+			@Override
+			protected void applyValue() {
+				createWidth = (float) (1F + value * (max - 1F));
+			}
+		});
+
+		y += ROW;
+		if (serverKind) {
+			nameBox = new EditBox(font, left, y, WIDTH, 20, Component.translatable("absolutecinema.menu.name"));
+			nameBox.setMaxLength(32);
+			nameBox.setHint(Component.translatable("absolutecinema.menu.name_hint"));
+			addRenderableWidget(nameBox);
+			y += ROW;
+		} else {
+			nameBox = null;
+		}
+
+		linkBox = new EditBox(font, left, y, WIDTH, 20, Component.translatable("absolutecinema.menu.link"));
+		linkBox.setMaxLength(2000);
+		linkBox.setHint(Component.translatable("absolutecinema.menu.link_now_or_later"));
+		addRenderableWidget(linkBox);
+		y += ROW;
+
+		addRenderableWidget(Button.builder(Component.translatable("absolutecinema.menu.create"), b -> create())
+				.bounds(left, y, WIDTH, 20).build()).active = serverKind ? rights.admin() : rights.ownScreens();
+
+		ClientConfig config = ClientConfig.get();
+		if (!config.hiddenOwners.isEmpty()) {
+			y += ROW;
+			addRenderableWidget(Button.builder(Component.translatable("absolutecinema.menu.unhide",
+					config.hiddenOwners.size()), b -> {
+				config.hiddenOwners.clear();
+				config.save();
+				ScreenRegistry.INSTANCE.refreshHidden();
+				b.active = false;
+			}).bounds(left, y, WIDTH, 20).build());
+		}
+	}
+
+	private Component kindLabel() {
+		return Component.translatable(serverKind ? "absolutecinema.menu.kind_server" : "absolutecinema.menu.kind_own");
+	}
+
+	private Component curveLabel() {
+		float curve = CURVES[curveIndex];
+		return curve == 0F ? Component.translatable("absolutecinema.menu.flat")
+				: Component.translatable("absolutecinema.menu.curved", (int) curve);
+	}
+
+	private Component aspectLabel() {
+		return Component.translatable("absolutecinema.menu.aspect", ASPECT_NAMES[aspectIndex]);
+	}
+
+	private void create() {
+		float width = createWidth;
+		float height = width * ASPECTS[aspectIndex][1] / ASPECTS[aspectIndex][0];
+		float curve = CURVES[curveIndex];
+		byte kind = serverKind ? Protocol.CREATE_SERVER : Protocol.CREATE_OWN;
+		String name = nameBox == null ? "" : nameBox.getValue().strip();
+		String typed = linkBox == null ? "" : linkBox.getValue().strip();
+		String source = typed.length() > 2000 ? typed.substring(0, 2000) : typed;
+		link.send(Protocol.C_CREATE, out -> {
+			out.writeByte(kind);
+			out.writeFloat(width);
+			out.writeFloat(height);
+			out.writeFloat(curve);
+			Wire.writeString(out, name);
+			out.writeUTF(source);
+		});
+		onClose();
+	}
+
+	// drawing
+
+	@Override
+	public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float delta) {
+		super.extractRenderState(graphics, mouseX, mouseY, delta);
+		int top = Math.max(20, height / 2 - 90);
+		if (target == null) {
+			graphics.centeredText(font, Component.translatable("absolutecinema.menu.create_title"), width / 2, top,
+					ACCENT);
+			graphics.centeredText(font, Component.translatable(serverKind
+					? "absolutecinema.menu.kind_server_tip" : "absolutecinema.menu.kind_own_tip"), width / 2, top + 12,
+					TEXT);
+			return;
+		}
+		Component owner = target.info.personal()
+				? Component.translatable("absolutecinema.menu.owner_player", target.info.ownerName())
+				: Component.translatable("absolutecinema.menu.owner_server");
+		if (target.info.locked()) {
+			owner = Component.translatable("absolutecinema.menu.locked");
+		}
+		graphics.centeredText(font, Component.literal(target.info.name()), width / 2, top, ACCENT);
+		String playing = target.media == null ? "" : (target.media.live() ? "● " : "") + target.media.title()
+				+ (target.media.artist().isBlank() ? "" : " — " + target.media.artist());
+		graphics.centeredText(font, playing.isEmpty() ? owner
+				: Component.literal(font.plainSubstrByWidth(playing, WIDTH)), width / 2, top + 12, TEXT);
+	}
+
+	@Override
+	public boolean isPauseScreen() {
+		return false;
+	}
+
+	private static String time(long nanos) {
+		long total = Math.max(0, nanos / 1_000_000_000L);
+		return total >= 3600 ? "%d:%02d:%02d".formatted(total / 3600, total / 60 % 60, total % 60)
+				: "%d:%02d".formatted(total / 60, total % 60);
+	}
+}

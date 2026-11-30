@@ -1,0 +1,123 @@
+# AbsoluteCinema configuration
+
+language:
+  # Language used when the player's locale has no file in lang/
+  default: en
+  # Pick the language from the player's game locale
+  auto-detect: true
+
+sync:
+  # Seconds to wait for viewers to download the start of a video before playing anyway
+  ready-timeout-seconds: 15
+  # Share of nearby viewers (0.0 - 1.0) that must be ready to start before the timeout
+  ready-share: 0.8
+  # Playback starts this many milliseconds after the decision, so every client begins on the same frame
+  start-delay-ms: 400
+  # How often viewers get each other's positions for the timeline bar, in ticks
+  viewers-interval-ticks: 20
+
+votes:
+  # Players without rights can still change a server screen, if enough of those nearby agree
+  enabled: true
+  # Share of the players who hear the screen (0.0 - 1.0) that must agree
+  share: 0.5
+  # Seconds a vote stays open
+  seconds: 30
+
+screens:
+  # Players learn about screens within this many blocks
+  view-distance: 96
+  # After a restart, continue what each screen was playing (true) or leave it paused (false)
+  resume-after-restart: true
+
+windows:
+  # A personal window can't be placed farther than this from its owner, and is closed at twice this distance
+  max-distance: 16
+  # Largest width of a personal window in blocks
+  max-width: 8.0
+  # Players may let others see their window (/window share true)
+  allow-sharing: true
+  # New player screens are visible to others right away (each player can still hide them for themselves)
+  shared-by-default: true
+  # Blocks at which the sound of a player screen fades out
+  hear-radius: 16
+  # A player screen stays this many minutes after its owner left, was kicked or walked away, then disappears
+  leave-grace-minutes: 5
+  # Seconds a player waits between links pasted into the menu (admins never wait)
+  import-cooldown-seconds: 5
+
+relay:
+  # Serve media and FFmpeg to players from this server. Players then never connect to YouTube and other sites
+  enabled: true
+  # Network interface to listen on. 0.0.0.0 = all
+  bind-host: "0.0.0.0"
+  # TCP port of the built-in HTTP server. Open it in the firewall, players must reach it
+  port: 8765
+  # Address players use. Empty = the address they joined the game with (recommended)
+  public-host: ""
+  # Disk space for downloaded media, in megabytes. What was played longest ago is removed first
+  cache-limit-mb: 10240
+  # Simultaneous downloads from the relay
+  max-connections: 64
+  # Serve files only to the addresses of players online (recommended: the relay is open to the internet otherwise)
+  players-only: true
+  # Simultaneous downloads from one address
+  per-ip-connections: 4
+
+sources:
+  # Allow links to any site (the file is downloaded and re-encoded by the server, players never get the original)
+  direct-links: true
+  # Highest video resolution to download. 720 looks the same on an in-game screen as 1080 and is half the
+  # download, disk and traffic to players. The mod decodes 720p by default too
+  max-height: 720
+  # Longest media to download, in minutes
+  max-duration-minutes: 240
+  # Largest file to download, in megabytes
+  max-file-mb: 4096
+  # Where to look up Spotify tracks, whose audio can't be played directly: youtube or soundcloud
+  spotify-search: youtube
+  # Proxy for yt-dlp, e.g. socks5://127.0.0.1:1080 or http://user:pass@host:port. Empty = none
+  proxy: ""
+  # Netscape cookies file for yt-dlp (age-restricted YouTube, Yandex Music). Empty = none
+  cookies-file: ""
+  # Imports running at the same time
+  parallel-imports: 2
+  # Live streams (YouTube live, Twitch, Kick) relayed at the same time. Each costs one incoming stream and
+  # sends its bitrate to every viewer, without end. 0 = no live streams
+  max-live-streams: 1
+  # Highest resolution of a live stream
+  live-max-height: 720
+
+tools:
+  # Download FFmpeg, yt-dlp and Deno automatically into plugins/AbsoluteCinema/tools
+  auto-download: true
+  # Download a fresh yt-dlp after this many hours. Sites break old versions quickly
+  update-hours: 24
+  # Folder for the downloaded programs. Empty = plugins/AbsoluteCinema/tools, then the system temp folder.
+  # Set it if your host forbids running programs in the server folder (noexec), e.g. "/tmp/absolutecinema"
+  directory: ""
+  # Addresses tried in order for GitHub downloads. Add a mirror if github.com is slow or blocked for your host
+  github-mirrors:
+    - "https://github.com"
+  # Use these executables instead of downloading. Empty = automatic
+  ffmpeg-path: ""
+  yt-dlp-path: ""
+  deno-path: ""
+
+natives:
+  # FFmpeg builds the server downloads and gives to players, by player platform
+  platforms:
+    - windows-x64
+    - linux-x64
+    - linux-arm64
+    - macos-x64
+    - macos-arm64
+
+storage:
+  # sqlite, mysql or postgresql. MySQL and PostgreSQL drivers are downloaded on first start
+  type: sqlite
+  host: localhost
+  port: 3306
+  database: absolutecinema
+  username: root
+  password: ""

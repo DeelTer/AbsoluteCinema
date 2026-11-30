@@ -1,0 +1,392 @@
+package ru.deelter.absolutecinema.client.screen;
+
+import net.minecraft.client.Minecraft;
+import net.minecraft.sounds.SoundSource;
+import net.minecraft.world.phys.Vec3;
+import ru.deelter.absolutecinema.client.config.ClientConfig;
+import ru.deelter.absolutecinema.client.media.MediaCache;
+import ru.deelter.absolutecinema.client.media.MediaPlayer;
+import ru.deelter.absolutecinema.client.net.ServerLink;
+import ru.deelter.absolutecinema.client.render.ScreenTextures;
+import ru.deelter.absolutecinema.sync.MediaInfo;
+import ru.deelter.absolutecinema.sync.Phase;
+import ru.deelter.absolutecinema.sync.Protocol;
+import ru.deelter.absolutecinema.sync.ScreenInfo;
+import ru.deelter.absolutecinema.sync.ScreenStatus;
+import ru.deelter.absolutecinema.sync.Timeline;
+import ru.deelter.absolutecinema.sync.Wire;
+
+import java.net.URI;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.Comparator;
+import java.util.HashSet;
+import java.util.Iterator;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+
+/**
+ * Every screen this client was told about, and its playback. Runs on the client tick: starts the download of new
+ * media right away (that is the preload), plays the nearest {@code maxActive} screens and stops the others, keeps
+ * players on the server's timeline, and tells the server how far its download and playback are. Screens of
+ * players you hid are not drawn, played or downloaded.
+ */
+public final class ScreenRegistry {
+
+	public static final ScreenRegistry INSTANCE = new ScreenRegistry();
+
+	private static final int MAX_SCREENS = 256;
+	private static final int REPORT_TICKS = 10;
+	private static final int POSITION_TICKS = 20;
+	private static final long APPEAR_QUIET = 3_000_000_000L;
+	public static final long VANISH_NANOS = 250_000_000L;
+
+	private final Map<UUID, ClientScreen> screens = new LinkedHashMap<>();
+	/** Removed screens still shrinking away; drawn only, nothing plays. */
+	private final List<ClientScreen> vanishing = new ArrayList<>();
+	private ServerLink link;
+	private long resetNanos;
+
+	private ScreenRegistry() {
+	}
+
+	public void attach(ServerLink link) {
+		this.link = link;
+	}
+
+	/** Screens to draw and to aim at: hidden ones are left out. */
+	public Collection<ClientScreen> screens() {
+		List<ClientScreen> shown = new ArrayList<>(screens.size());
+		ClientConfig config = ClientConfig.get();
+		for (ClientScreen screen : screens.values()) {
+			if (!config.hidden(screen.info.owner())) {
+				shown.add(screen);
+			}
+		}
+		return shown;
+	}
+
+	public List<ClientScreen> vanishing() {
+		long now = System.nanoTime();
+		vanishing.removeIf(s -> now - s.vanishNanos > VANISH_NANOS);
+		return vanishing;
+	}
+
+	public ClientScreen get(UUID id) {
+		return screens.get(id);
+	}
+
+	// messages
+
+	public void upsert(ScreenInfo info) {
+		ClientScreen screen = screens.get(info.id());
+		if (screen == null) {
+			if (screens.size() >= MAX_SCREENS) {
+				return;
+			}
+			screen = new ClientScreen(info);
+			long now = System.nanoTime();
+			// on joining a world everything is there at once: only screens put up later pop in
+			screen.appearNanos = now - resetNanos > APPEAR_QUIET ? now : 0;
+			screens.put(info.id(), screen);
+			return;
+		}
+		boolean reshaped = Math.abs(screen.info.width() / screen.info.height() - info.width() / info.height()) > 0.01F;
+		screen.info = info;
+		if (reshaped) {
+			// the texture has the old shape: start over with the new one
+			disposePlayer(screen);
+		}
+	}
+
+	public void remove(UUID id) {
+		ClientScreen screen = screens.remove(id);
+		if (screen != null) {
+			dispose(screen);
+			screen.vanishNanos = System.nanoTime();
+			vanishing.add(screen);
+		}
+	}
+
+	public void media(UUID id, int generation, MediaInfo media) {
+		ClientScreen screen = screens.get(id);
+		if (screen == null || !MediaInfo.safePath(media.file())
+				|| !media.cover().isEmpty() && !MediaInfo.safePath(media.cover())) {
+			return;
+		}
+		dispose(screen);
+		screen.generation = generation;
+		screen.media = media;
+		screen.solo = null;
+		screen.viewers = List.of();
+		screen.readySent = false;
+		screen.coverRequested = false;
+	}
+
+	public void clearMedia(UUID id, int generation) {
+		ClientScreen screen = screens.get(id);
+		if (screen == null) {
+			return;
+		}
+		dispose(screen);
+		screen.generation = generation;
+		screen.media = null;
+		screen.phase = Phase.IDLE;
+		screen.viewers = List.of();
+	}
+
+	public void timeline(UUID id, int generation, Phase phase, Timeline timeline) {
+		ClientScreen screen = screens.get(id);
+		if (screen == null || screen.generation != generation) {
+			return;
+		}
+		screen.phase = phase;
+		screen.timeline = timeline;
+	}
+
+	public void status(UUID id, ScreenStatus status, float progress) {
+		ClientScreen screen = screens.get(id);
+		if (screen != null) {
+			screen.status = status;
+			screen.statusProgress = Math.clamp(progress, 0F, 1F);
+		}
+	}
+
+	public void viewers(UUID id, int generation, List<ClientScreen.Viewer> viewers) {
+		ClientScreen screen = screens.get(id);
+		if (screen != null && screen.generation == generation) {
+			screen.viewers = viewers;
+		}
+	}
+
+	/** Forgets everything: a world change, a disconnect, or the game closing. Stops every FFmpeg. */
+	public void clear() {
+		for (ClientScreen screen : screens.values()) {
+			dispose(screen);
+		}
+		screens.clear();
+		vanishing.clear();
+		resetNanos = System.nanoTime();
+		MediaCache.INSTANCE.forgetIdle();
+	}
+
+	/** A player's screens were hidden or shown again: stop what must not play. */
+	public void refreshHidden() {
+		ClientConfig config = ClientConfig.get();
+		for (ClientScreen screen : screens.values()) {
+			if (config.hidden(screen.info.owner())) {
+				dispose(screen);
+			}
+		}
+	}
+
+	// watching on your own
+
+	/** Leaves the shared timeline: from now on pause and seek only change what you see. */
+	public void goSolo(ClientScreen screen) {
+		if (screen.media == null || screen.solo != null) {
+			return;
+		}
+		long now = System.nanoTime();
+		long position = screen.player != null ? screen.player.position() : screen.timeline.anchorPositionNanos();
+		boolean paused = screen.phase != Phase.PLAYING;
+		screen.solo = new Timeline(position, now, 1.0, paused, screen.media.durationNanos(), screen.timeline.loop());
+	}
+
+	/** Back to where everyone else is. */
+	public void rejoin(ClientScreen screen) {
+		screen.solo = null;
+	}
+
+	public void soloPause(ClientScreen screen, boolean pause) {
+		if (screen.solo != null) {
+			screen.solo = screen.solo.withPaused(pause, System.nanoTime());
+		}
+	}
+
+	public void soloSeek(ClientScreen screen, long position) {
+		if (screen.solo != null) {
+			screen.solo = screen.solo.seek(position, System.nanoTime());
+		}
+	}
+
+	// tick
+
+	public void tick(Minecraft mc) {
+		if (mc.player == null || link == null) {
+			return;
+		}
+		ClientConfig config = ClientConfig.get();
+		Vec3 eye = mc.player.getEyePosition();
+		URI relay = link.relay();
+		Path ffmpeg = link.decoder();
+		long localNow = System.nanoTime();
+		long serverNow = link.clock().isReady() ? link.clock().toServer(localNow) : -1;
+		float master = mc.options.getFinalSoundSourceVolume(SoundSource.RECORDS);
+		if (mc.level != null && mc.level.getGameTime() % 10 == 0) {
+			for (ClientScreen screen : screens.values()) {
+				screen.inBlocks = screen.insideBlocks(mc.level);
+			}
+		}
+
+		// the nearest screens with something on them play, the rest wait
+		List<ClientScreen> candidates = new ArrayList<>();
+		for (ClientScreen screen : screens.values()) {
+			if (screen.media != null && !config.hidden(screen.info.owner())) {
+				candidates.add(screen);
+			}
+		}
+		candidates.sort(Comparator.comparingDouble(s -> distance(s, eye)));
+		Set<ClientScreen> active = new HashSet<>();
+		for (ClientScreen screen : candidates) {
+			if (active.size() >= config.maxActive) {
+				break;
+			}
+			if (distance(screen, eye) <= config.playDistance && screen.phase != Phase.IDLE) {
+				active.add(screen);
+			}
+		}
+
+		for (ClientScreen screen : candidates) {
+			if (relay == null) {
+				break;
+			}
+			double distance = distance(screen, eye);
+			// preload as soon as the screen is anywhere near
+			if (screen.download == null && distance <= config.playDistance * 2.0) {
+				// a live stream is not downloaded: the player reads the relay's playlist
+				screen.download = screen.media.live() ? MediaCache.INSTANCE.live(relay.resolve(screen.media.file()))
+						: MediaCache.INSTANCE.get(relay.resolve(screen.media.file()));
+			}
+			if (screen.download != null && screen.download.error() != null && !screen.download.complete()
+					&& mc.level != null && mc.level.getGameTime() % 200 == 0) {
+				MediaCache.INSTANCE.retry(screen.download);
+				screen.download = MediaCache.INSTANCE.get(relay.resolve(screen.media.file()));
+			}
+			boolean wanted = config.playback && ffmpeg != null && serverNow >= 0 && screen.download != null
+					&& active.contains(screen);
+			if (!wanted && screen.player != null) {
+				disposePlayer(screen);
+			}
+			if (wanted && screen.player == null) {
+				int[] size = textureSize(screen.info, config.qualityHeight());
+				screen.player = new MediaPlayer(ffmpeg, screen.download, screen.media.audioOnly(), size[0], size[1],
+						screen.media.durationNanos(), screen.media.live());
+			}
+			if (screen.player != null) {
+				follow(screen, serverNow, localNow);
+				volume(screen, eye, master, config);
+			}
+			report(screen, config);
+		}
+	}
+
+	private static double distance(ClientScreen screen, Vec3 eye) {
+		return Math.sqrt(screen.center().distanceToSqr(eye))
+				- Math.max(screen.info.width(), screen.info.height()) / 2.0;
+	}
+
+	private void follow(ClientScreen screen, long serverNow, long localNow) {
+		if (screen.solo != null) {
+			screen.player.sync(screen.solo.positionAt(localNow), screen.solo.paused(), 0);
+			return;
+		}
+		Timeline timeline = screen.timeline;
+		boolean paused = timeline.paused() || screen.phase != Phase.PLAYING;
+		long playAt = 0;
+		if (!paused && timeline.anchorServerNanos() > serverNow) {
+			playAt = localNow + (timeline.anchorServerNanos() - serverNow);
+		}
+		screen.player.sync(timeline.positionAt(serverNow), paused, playAt);
+	}
+
+	private void volume(ClientScreen screen, Vec3 eye, float master, ClientConfig config) {
+		ScreenInfo info = screen.info;
+		float base = master * info.volume() * config.volume / 100F;
+		double distance = Math.sqrt(screen.center().distanceToSqr(eye));
+		float reference = Math.max(1F, Math.max(info.width(), info.height()) / 2F);
+		if (config.spatialAudio) {
+			screen.player.setVolume(base);
+			screen.player.setSoundPosition(true, info.x(), info.y(), info.z(), reference, info.hearRadius());
+		} else {
+			double fade = distance <= reference ? 1.0
+					: Math.max(0.0, 1.0 - (distance - reference) / Math.max(1.0, info.hearRadius() - reference));
+			screen.player.setVolume((float) (base * fade));
+			screen.player.setSoundPosition(false, 0, 0, 0, 1F, 1F);
+		}
+	}
+
+	/** Tells the server how much is downloaded and where playback is. */
+	private void report(ClientScreen screen, ClientConfig config) {
+		if (--screen.ticksToReport > 0 || screen.download == null) {
+			return;
+		}
+		long duration = screen.media.durationNanos();
+		long buffered = duration > 0 ? (long) (duration * (double) screen.download.progress()) : 0;
+		boolean ready = screen.media.live() || screen.download.complete()
+				|| duration > 0 && buffered >= Math.min(duration, config.readySeconds * 1_000_000_000L);
+		UUID id = screen.id();
+		int generation = screen.generation;
+		if (screen.phase == Phase.LOADING || !screen.readySent) {
+			screen.readySent = ready;
+			link.send(Protocol.C_BUFFER, out -> {
+				Wire.writeUuid(out, id);
+				out.writeInt(generation);
+				out.writeLong(buffered);
+				out.writeBoolean(ready);
+			});
+			screen.ticksToReport = REPORT_TICKS;
+			return;
+		}
+		if (screen.player != null && screen.phase == Phase.PLAYING) {
+			long position = screen.player.position();
+			link.send(Protocol.C_POSITION, out -> {
+				Wire.writeUuid(out, id);
+				out.writeInt(generation);
+				out.writeLong(position);
+			});
+		}
+		screen.ticksToReport = POSITION_TICKS;
+	}
+
+	/** Texture of the screen's shape, {@code quality} pixels high, both sides even, at most 1920 wide. */
+	static int[] textureSize(ScreenInfo info, int quality) {
+		double aspect = info.width() / info.height();
+		int height = quality;
+		int width = (int) Math.round(height * aspect);
+		if (width > 1920) {
+			width = 1920;
+			height = (int) Math.round(width / aspect);
+		}
+		return new int[]{Math.max(16, width & ~1), Math.max(16, height & ~1)};
+	}
+
+	private void disposePlayer(ClientScreen screen) {
+		if (screen.player != null) {
+			screen.player.close();
+			screen.player = null;
+		}
+		ScreenTextures.releaseVideo(screen);
+	}
+
+	private void dispose(ClientScreen screen) {
+		disposePlayer(screen);
+		screen.download = null;
+		screen.coverRequested = false;
+		ScreenTextures.releaseCover(screen);
+	}
+
+	/** Drops screens whose remove animation finished; also called when nothing else ticks. */
+	public void cleanVanished() {
+		long now = System.nanoTime();
+		for (Iterator<ClientScreen> it = vanishing.iterator(); it.hasNext(); ) {
+			if (now - it.next().vanishNanos > VANISH_NANOS) {
+				it.remove();
+			}
+		}
+	}
+}

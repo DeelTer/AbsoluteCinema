@@ -1,0 +1,35 @@
+package ru.deelter.absolutecinema.client;
+
+import net.fabricmc.api.ClientModInitializer;
+import net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallback;
+import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
+import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry;
+import net.minecraft.resources.Identifier;
+import ru.deelter.absolutecinema.AbsoluteCinema;
+import ru.deelter.absolutecinema.client.hud.TimelineHud;
+import ru.deelter.absolutecinema.client.net.ServerLink;
+import ru.deelter.absolutecinema.client.window.WindowController;
+
+public final class AbsoluteCinemaClient implements ClientModInitializer {
+
+	private static ServerLink link;
+
+	@Override
+	public void onInitializeClient() {
+		link = new ServerLink();
+		link.register();
+		WindowController.INSTANCE.register(link);
+		ClientTickEvents.END_CLIENT_TICK.register(WindowController.INSTANCE::tick);
+		// no FFmpeg may outlive the game
+		net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents.CLIENT_STOPPING.register(
+				mc -> ru.deelter.absolutecinema.client.screen.ScreenRegistry.INSTANCE.clear());
+		HudElementRegistry.addLast(Identifier.fromNamespaceAndPath(AbsoluteCinema.MOD_ID, "timeline"),
+				(graphics, delta) -> TimelineHud.extract(graphics));
+		ClientCommandRegistrationCallback.EVENT.register((dispatcher, access) ->
+				dispatcher.register(ClientCinemaCommand.build(link)));
+	}
+
+	public static ServerLink link() {
+		return link;
+	}
+}

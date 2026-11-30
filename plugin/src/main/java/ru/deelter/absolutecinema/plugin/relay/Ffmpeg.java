@@ -1,0 +1,116 @@
+package ru.deelter.absolutecinema.plugin.relay;
+
+import java.io.IOException;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+/** The FFmpeg jobs of an import. Every input is read with {@code file} as the only allowed protocol. */
+final class Ffmpeg {
+
+	private static final Pattern DURATION = Pattern.compile("Duration: (\\d+):(\\d{2}):(\\d{2})\\.(\\d{2})");
+	private static final Pattern VIDEO_STREAM = Pattern.compile("Stream #\\d+:\\d+.*?: Video: .*");
+	private static final Pattern AUDIO_STREAM = Pattern.compile("Stream #\\d+:\\d+.*?: Audio: .*");
+
+	private final Path executable;
+
+	Ffmpeg(Path executable) {
+		this.executable = executable;
+	}
+
+	/** What a file holds, read from what FFmpeg says about its input. */
+	record Probe(long durationNanos, boolean video, boolean audio, boolean attachedPicture) {
+	}
+
+	Probe probe(Path file) throws IOException {
+		List<String> command = base();
+		command.addAll(List.of("-i", file.toString()));
+		// no output: ffmpeg prints the input and exits with an error, that is expected
+		StringBuilder output = new StringBuilder();
+		Processes.run(command, 60, line -> {
+			synchronized (output) {
+				if (output.length() < 64_000) {
+					output.append(line).append('\n');
+				}
+			}
+		});
+		String text;
+		synchronized (output) {
+			text = output.toString();
+		}
+		long duration = 0;
+		Matcher match = DURATION.matcher(text);
+		if (match.find()) {
+			duration = ((Long.parseLong(match.group(1)) * 3600 + Long.parseLong(match.group(2)) * 60
+					+ Long.parseLong(match.group(3))) * 1000 + Long.parseLong(match.group(4)) * 10) * 1_000_000L;
+		}
+		boolean video = false;
+		boolean picture = false;
+		for (String line : text.split("\\R")) {
+			if (VIDEO_STREAM.matcher(line).find()) {
+				if (line.contains("(attached pic)")) {
+					picture = true;
+				} else {
+					video = true;
+				}
+			}
+		}
+		return new Probe(duration, video, AUDIO_STREAM.matcher(text).find(), picture);
+	}
+
+	/** Moves the index to the front, so players can start before the whole file arrives. No re-encoding. */
+	void fastStart(Path in, Path out) throws IOException {
+		List<String> command = base();
+		command.addAll(List.of("-i", in.toString(), "-map", "0:v:0?", "-map", "0:a:0?", "-c", "copy",
+				"-movflags", "+faststart", "-y", out.toString()));
+		check(Processes.run(command, 600, null), "remux");
+	}
+
+	/** Re-encodes an untrusted file into plain H.264 + AAC, so players only ever decode what this server made. */
+	void transcodeVideo(Path in, Path out, int maxHeight, long maxSeconds) throws IOException {
+		List<String> command = base();
+		command.addAll(List.of("-i", in.toString(), "-t", Long.toString(maxSeconds),
+				"-map", "0:v:0", "-map", "0:a:0?",
+				"-vf", "scale=-2:'min(" + maxHeight + ",ih)':flags=bicubic,format=yuv420p",
+				"-c:v", "libx264", "-preset", "veryfast", "-crf", "23",
+				"-c:a", "aac", "-b:a", "160k", "-ac", "2",
+				"-movflags", "+faststart", "-y", out.toString()));
+		check(Processes.run(command, 3600, null), "transcode");
+	}
+
+	void transcodeAudio(Path in, Path out, long maxSeconds) throws IOException {
+		List<String> command = base();
+		command.addAll(List.of("-i", in.toString(), "-t", Long.toString(maxSeconds), "-map", "0:a:0", "-vn",
+				"-c:a", "aac", "-b:a", "192k", "-ac", "2", "-movflags", "+faststart", "-y", out.toString()));
+		check(Processes.run(command, 1800, null), "transcode");
+	}
+
+	/** Any picture, from any source, becomes a fresh small PNG (the only format the game reads): players never decode the original. */
+	void cover(Path in, Path out) throws IOException {
+		List<String> command = base();
+		command.addAll(List.of("-i", in.toString(), "-map", "0:v:0", "-frames:v", "1",
+				"-vf", "scale=512:512:force_original_aspect_ratio=decrease,format=rgb24",
+				"-c:v", "png", "-y", out.toString()));
+		check(Processes.run(command, 60, null), "cover");
+	}
+
+	private List<String> base() {
+		List<String> command = new ArrayList<>();
+		command.add(executable.toString());
+		command.addAll(List.of("-nostdin", "-hide_banner", "-loglevel", "info", "-protocol_whitelist", "file"));
+		return command;
+	}
+
+	private static void check(Processes.Result result, String what) throws IOException {
+		if (!result.ok()) {
+			throw new IOException("FFmpeg " + what + " failed: " + lastLine(result.tail()));
+		}
+	}
+
+	static String lastLine(String text) {
+		String[] lines = text.strip().split("\\R");
+		return lines.length == 0 ? "" : lines[lines.length - 1];
+	}
+}

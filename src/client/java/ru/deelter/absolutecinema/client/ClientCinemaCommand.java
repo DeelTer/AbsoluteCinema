@@ -1,0 +1,119 @@
+package ru.deelter.absolutecinema.client;
+
+import com.mojang.brigadier.arguments.IntegerArgumentType;
+import com.mojang.brigadier.builder.LiteralArgumentBuilder;
+import net.fabricmc.fabric.api.client.command.v2.ClientCommands;
+import net.fabricmc.fabric.api.client.command.v2.FabricClientCommandSource;
+import net.minecraft.network.chat.Component;
+import ru.deelter.absolutecinema.client.config.ClientConfig;
+import ru.deelter.absolutecinema.client.net.ServerLink;
+import ru.deelter.absolutecinema.client.screen.ClientScreen;
+import ru.deelter.absolutecinema.client.screen.ScreenRegistry;
+
+/**
+ * {@code /cinemaclient}: what the mod sees, and the settings that matter most for sync, without a config screen.
+ */
+final class ClientCinemaCommand {
+
+	private ClientCinemaCommand() {
+	}
+
+	static LiteralArgumentBuilder<FabricClientCommandSource> build(ServerLink link) {
+		return ClientCommands.literal("cinemaclient")
+				.executes(c -> status(c.getSource(), link))
+				.then(ClientCommands.literal("status").executes(c -> status(c.getSource(), link)))
+				.then(ClientCommands.literal("decoder").executes(c -> {
+					c.getSource().sendFeedback(Component.translatable("absolutecinema.decoder.loading"));
+					link.prepareDecoder().whenComplete((path, error) -> c.getSource().getClient().execute(() ->
+							c.getSource().sendFeedback(Component.translatable(error == null
+									? "absolutecinema.decoder.ready" : "absolutecinema.decoder.failed"))));
+					return 1;
+				}))
+				.then(ClientCommands.literal("volume").then(ClientCommands.argument("percent",
+						IntegerArgumentType.integer(0, 500)).executes(c -> {
+					ClientConfig.get().volume = IntegerArgumentType.getInteger(c, "percent");
+					ClientConfig.get().save();
+					c.getSource().sendFeedback(Component.translatable("absolutecinema.command.volume",
+							ClientConfig.get().volume));
+					return 1;
+				})))
+				.then(ClientCommands.literal("quality").then(ClientCommands.argument("height",
+						IntegerArgumentType.integer(360, 1080)).executes(c -> {
+					ClientConfig.get().quality = IntegerArgumentType.getInteger(c, "height");
+					ClientConfig.get().save();
+					c.getSource().sendFeedback(Component.translatable("absolutecinema.command.quality",
+							ClientConfig.get().qualityHeight()));
+					return 1;
+				})))
+				.then(ClientCommands.literal("hide").then(ClientCommands.argument("player",
+						com.mojang.brigadier.arguments.StringArgumentType.word()).suggests((c, b) -> {
+					if (c.getSource().getClient().getConnection() != null) {
+						for (var info : c.getSource().getClient().getConnection().getOnlinePlayers()) {
+							b.suggest(info.getProfile().name());
+						}
+					}
+					return b.buildFuture();
+				}).executes(c -> hide(c.getSource(),
+						com.mojang.brigadier.arguments.StringArgumentType.getString(c, "player"), true))))
+				.then(ClientCommands.literal("unhide").then(ClientCommands.argument("player",
+						com.mojang.brigadier.arguments.StringArgumentType.word()).executes(c -> hide(c.getSource(),
+						com.mojang.brigadier.arguments.StringArgumentType.getString(c, "player"), false))))
+				.then(ClientCommands.literal("others").executes(c -> {
+					ClientConfig.get().othersScreens = !ClientConfig.get().othersScreens;
+					ClientConfig.get().save();
+					ScreenRegistry.INSTANCE.refreshHidden();
+					c.getSource().sendFeedback(Component.translatable(ClientConfig.get().othersScreens
+							? "absolutecinema.command.others_on" : "absolutecinema.command.others_off"));
+					return 1;
+				}))
+				.then(ClientCommands.literal("playback").executes(c -> {
+					ClientConfig.get().playback = !ClientConfig.get().playback;
+					ClientConfig.get().save();
+					c.getSource().sendFeedback(Component.translatable(ClientConfig.get().playback
+							? "absolutecinema.command.playback_on" : "absolutecinema.command.playback_off"));
+					return 1;
+				}));
+	}
+
+	/** Hides or shows the screens of a player for this client only, found by name among online players. */
+	private static int hide(FabricClientCommandSource source, String name, boolean hide) {
+		var connection = source.getClient().getConnection();
+		var info = connection == null ? null : connection.getPlayerInfo(name);
+		if (info == null) {
+			source.sendError(Component.translatable("absolutecinema.command.no_player", name));
+			return 0;
+		}
+		String id = info.getProfile().id().toString();
+		if (hide) {
+			ClientConfig.get().hiddenOwners.add(id);
+		} else {
+			ClientConfig.get().hiddenOwners.remove(id);
+		}
+		ClientConfig.get().save();
+		ScreenRegistry.INSTANCE.refreshHidden();
+		source.sendFeedback(Component.translatable(hide ? "absolutecinema.command.hidden"
+				: "absolutecinema.command.shown", name));
+		return 1;
+	}
+
+	private static int status(FabricClientCommandSource source, ServerLink link) {
+		source.sendFeedback(Component.translatable("absolutecinema.command.status",
+				Component.translatable(link.isConnected() ? "absolutecinema.yes" : "absolutecinema.no"),
+				link.relay() == null ? "-" : link.relay().getHost() + ":" + link.relay().getPort(),
+				link.decoder() != null ? "OK" : link.decoderError() == null ? "…" : link.decoderError(),
+				link.clock().isReady() ? link.clock().rttNanos() / 1_000_000 + " ms" : "-"));
+		for (ClientScreen screen : ScreenRegistry.INSTANCE.screens()) {
+			if (screen.media == null) {
+				continue;
+			}
+			long drift = screen.player() == null || !link.clock().isReady() ? 0
+					: (screen.timeline.positionAt(link.clock().toServer(System.nanoTime())) - screen.player().position())
+					/ 1_000_000;
+			source.sendFeedback(Component.literal(" " + screen.info.name() + ": " + screen.phase.name().toLowerCase()
+					+ ", " + screen.media.title() + ", download "
+					+ (screen.download() == null ? "-" : Math.round(screen.download().progress() * 100) + "%")
+					+ ", drift " + drift + " ms"));
+		}
+		return 1;
+	}
+}

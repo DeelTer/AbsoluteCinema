@@ -1,0 +1,28 @@
+{
+	"schemaVersion": 1,
+	"id": "absolutecinema",
+	"version": "${version}",
+	"name": "AbsoluteCinema",
+	"description": "Synced video and music screens for Paper servers, with personal windows",
+	"authors": ["DeelTer"],
+	"contact": {},
+	"license": "All-Rights-Reserved",
+	"environment": "*",
+	"entrypoints": {
+		"main": ["ru.deelter.absolutecinema.AbsoluteCinema"],
+		"client": ["ru.deelter.absolutecinema.client.AbsoluteCinemaClient"],
+		"modmenu": ["ru.deelter.absolutecinema.client.config.ModMenuEntry"]
+	},
+	"mixins": [
+		{"config": "absolutecinema.client.mixins.json", "environment": "client"}
+	],
+	"depends": {
+		"fabricloader": ">=${loader_version}",
+		"fabric-api": "*",
+		"minecraft": "${minecraft_version}"
+	},
+	"suggests": {
+		"cloth-config": "*",
+		"modmenu": "*"
+	}
+}

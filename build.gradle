@@ -1,0 +1,145 @@
+plugins {
+    id 'net.fabricmc.fabric-loom' version '1.18.2'
+}
+
+def versionFile = file("versions/${project.mc}.properties")
+if (!versionFile.exists()) {
+    throw new GradleException("No versions/${project.mc}.properties, can't build for Minecraft ${project.mc}")
+}
+def versionProperties = new Properties()
+versionFile.withInputStream { versionProperties.load(it) }
+versionProperties.each { key, value -> project.ext.set(key, value) }
+
+version = "${project.mod_version}+${project.minecraft_version}"
+group = project.maven_group
+
+base {
+    archivesName = project.archives_base_name
+}
+
+sourceSets {
+    main {
+        java {
+            // the protocol and sync math, compiled into both the mod and the plugin
+            srcDir 'src/shared/java'
+        }
+    }
+}
+
+tasks.named('build') {
+    dependsOn ':plugin:build'
+}
+
+loom {
+    splitEnvironmentSourceSets()
+
+    mods {
+        "absolutecinema" {
+            sourceSet sourceSets.main
+            sourceSet sourceSets.client
+        }
+    }
+
+    def usualVersion = new Properties()
+    file("gradle.properties").withInputStream { usualVersion.load(it) }
+    runs.configureEach {
+        runDir = project.mc == usualVersion.mc ? "run" : "run-${project.mc}"
+    }
+}
+
+fabricApi {
+    configureTests {
+        createSourceSet = true
+        modId = "absolutecinema-test"
+        enableGameTests = true
+        enableClientGameTests = true
+        eula = true
+    }
+}
+
+repositories {
+    exclusiveContent {
+        forRepository {
+            maven {
+                name = "Modrinth"
+                url = "https://api.modrinth.com/maven"
+            }
+        }
+        filter {
+            includeGroup "maven.modrinth"
+        }
+    }
+}
+
+dependencies {
+    minecraft "com.mojang:minecraft:${project.minecraft_version}"
+    implementation "net.fabricmc:fabric-loader:${project.loader_version}"
+    implementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_version}"
+
+    // xz for FFmpeg archives of Linux: no system tar needed
+    implementation "org.tukaani:xz:1.10"
+    include "org.tukaani:xz:1.10"
+
+    implementation "maven.modrinth:cloth-config:${project.cloth_config_version}"
+    compileOnly "maven.modrinth:modmenu:${project.modmenu_version}"
+
+    testImplementation "org.junit.jupiter:junit-jupiter:5.12.2"
+    testRuntimeOnly "org.junit.platform:junit-platform-launcher"
+}
+
+test {
+    useJUnitPlatform()
+    // real decoder test: -PcinemaFfmpeg=<ffmpeg> -PcinemaMedia=<folder with an mp4>
+    if (project.hasProperty('cinemaFfmpeg')) {
+        systemProperty 'cinema.ffmpeg', project.cinemaFfmpeg
+        systemProperty 'cinema.media', project.cinemaMedia
+    }
+}
+
+processResources {
+    inputs.property "version", project.version
+    inputs.property "minecraft_version", project.minecraft_version
+    inputs.property "loader_version", project.loader_version
+    filteringCharset "UTF-8"
+
+    filesMatching("fabric.mod.json") {
+        expand "version": project.version,
+                "minecraft_version": project.minecraft_version,
+                "loader_version": project.loader_version
+    }
+}
+
+tasks.withType(JavaCompile).configureEach {
+    it.options.encoding = "UTF-8"
+    it.options.release.set(25)
+}
+
+java {
+    toolchain.languageVersion = JavaLanguageVersion.of(25)
+    withSourcesJar()
+}
+
+def minecraftVersions = fileTree("versions").matching { include "*.properties" }.files
+        .collect { it.name - ".properties" }.sort()
+def versionBuilds = []
+minecraftVersions.each { minecraftVersion ->
+    def previous = versionBuilds.empty ? null : versionBuilds.last()
+    versionBuilds << tasks.register("build_${minecraftVersion.replace('.', '_')}", GradleBuild) {
+        group = "build"
+        description = "Builds for Minecraft ${minecraftVersion}"
+        buildName = "absolutecinema-${minecraftVersion.replace('.', '-')}"
+        tasks = ["build"]
+        startParameter.projectProperties = [mc: minecraftVersion]
+        if (previous != null) {
+            mustRunAfter previous
+        }
+    }
+}
+tasks.register("buildAll") {
+    group = "build"
+    description = "Builds for every supported Minecraft version"
+    dependsOn versionBuilds
+}
+if (project.hasProperty("paperAddress")) {
+    loom.runs.named("clientGameTest") { vmArg "-Dcinema.test.paper=${project.paperAddress}" }
+}

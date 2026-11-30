@@ -1,0 +1,428 @@
+package ru.deelter.absolutecinema.client.render;
+
+import com.mojang.blaze3d.platform.NativeImage;
+import com.mojang.blaze3d.vertex.PoseStack;
+import com.mojang.blaze3d.vertex.VertexConsumer;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.Font;
+import net.minecraft.client.renderer.SubmitNodeCollector;
+import net.minecraft.client.renderer.rendertype.RenderTypes;
+import net.minecraft.client.renderer.texture.DynamicTexture;
+import net.minecraft.network.chat.Component;
+import net.minecraft.resources.Identifier;
+import net.minecraft.util.FormattedCharSequence;
+import net.minecraft.util.LightCoordsUtil;
+import net.minecraft.world.phys.Vec3;
+import org.joml.Matrix4f;
+import org.joml.Quaternionf;
+import ru.deelter.absolutecinema.AbsoluteCinema;
+import ru.deelter.absolutecinema.client.config.ClientConfig;
+import ru.deelter.absolutecinema.client.media.MediaPlayer;
+import ru.deelter.absolutecinema.client.media.VideoDecoder;
+import ru.deelter.absolutecinema.client.net.ServerLink;
+import ru.deelter.absolutecinema.client.screen.Aim;
+import ru.deelter.absolutecinema.client.screen.ClientScreen;
+import ru.deelter.absolutecinema.client.window.WindowController;
+import ru.deelter.absolutecinema.client.screen.ScreenRegistry;
+import ru.deelter.absolutecinema.sync.Phase;
+import ru.deelter.absolutecinema.sync.ScreenStatus;
+
+/**
+ * Draws the screens into the world: the video texture, or a card with the cover and title for music, or what the
+ * server is doing while nothing plays. Everything is full bright, a screen gives light, it does not take it.
+ */
+public final class ScreenRenderer {
+
+	private static final int LIGHT = LightCoordsUtil.FULL_BRIGHT;
+	private static final float BORDER = 0.04F;
+	private static final float LIFT = 0.004F;
+	private static final int ACCENT = 0xFFFFD700;
+	private static final int TEXT = 0xFFC7B9A6;
+	private static final int ERROR = 0xFFEA4B3C;
+	private static final int SERVER_FRAME = 0xFF8A6A12;
+	private static final int PLAYER_FRAME = 0xFF2E2E34;
+	private static Identifier white;
+	/** The own screen whose handle the crosshair is on, found once per frame. */
+	private static ClientScreen aimedHandle;
+	/** Drawing a screen that is partly inside blocks: no depth test for it. */
+	private static boolean seeThrough;
+
+	private ScreenRenderer() {
+	}
+
+	public static void render(SubmitNodeCollector output, Vec3 camera, PoseStack poseStack, ServerLink link) {
+		Minecraft mc = Minecraft.getInstance();
+		if (mc.level == null) {
+			return;
+		}
+		ensureWhite();
+		double maxDistance = mc.options.getEffectiveRenderDistance() * 16.0 + 32;
+		aimedHandle = Aim.handle(mc, 16);
+		long now = System.nanoTime();
+		for (ClientScreen screen : ScreenRegistry.INSTANCE.screens()) {
+			if (screen.center().distanceToSqr(camera) > maxDistance * maxDistance) {
+				continue;
+			}
+			if (screen.media != null && screen.media.audioOnly() && link.relay() != null) {
+				ScreenTextures.requestCover(screen, link.relay());
+			}
+			poseStack.pushPose();
+			poseStack.translate(screen.info.x() - camera.x, screen.info.y() - camera.y, screen.info.z() - camera.z);
+			poseStack.mulPose(new Matrix4f().rotation(turn(screen)));
+			seeThrough = screen.inBlocks;
+			float pop = appear(screen, now);
+			poseStack.scale(pop, pop, pop);
+			draw(screen, output, poseStack, mc.font);
+			poseStack.popPose();
+		}
+		seeThrough = false;
+		for (ClientScreen screen : ScreenRegistry.INSTANCE.vanishing()) {
+			seeThrough = false;
+			poseStack.pushPose();
+			poseStack.translate(screen.info.x() - camera.x, screen.info.y() - camera.y, screen.info.z() - camera.z);
+			poseStack.mulPose(new Matrix4f().rotation(turn(screen)));
+			float shrink = 1F - Math.clamp((now - screen.vanishNanos) / (float) ScreenRegistry.VANISH_NANOS, 0F, 1F);
+			poseStack.scale(shrink, shrink, shrink);
+			frame(screen, output, poseStack);
+			poseStack.popPose();
+		}
+	}
+
+	private static void draw(ClientScreen screen, SubmitNodeCollector output, PoseStack pose, Font font) {
+		float w = screen.info.width() / 2F;
+		float h = screen.info.height() / 2F;
+		frame(screen, output, pose);
+		label(screen, output, pose, font, w, h);
+		handle(screen, output, pose, h);
+		float curve = screen.info.curve();
+
+		MediaPlayer player = screen.player();
+		if (player != null && !player.audioOnly()) {
+			VideoDecoder.Frame frame = player.frame();
+			if (frame != null) {
+				ScreenTextures.upload(screen, frame, player.width(), player.height());
+				player.recycle(frame);
+			}
+		}
+		boolean video = screen.videoTexture != null && screen.media != null && !screen.media.audioOnly()
+				&& screen.phase != Phase.IDLE;
+		if (video) {
+			surface(output, pose, screen.videoTexture, w, h, curve, 0, 0xFFFFFFFF, false);
+		} else {
+			surface(output, pose, white, w, h, curve, 0, 0xFF101012, false);
+			if (screen.media != null && screen.media.audioOnly()) {
+				pose.pushPose();
+				pose.translate(0F, 0F, curveDepth(screen));
+				musicCard(screen, output, pose, font, w, h);
+				pose.popPose();
+			} else if (screen.media == null && ClientConfig.get().screenLabels) {
+				text(output, pose, font, Component.literal(screen.info.name()), 0, 0, h * 0.18F, ACCENT, true);
+			}
+		}
+		if (screen.media != null && screen.media.live() && screen.phase != Phase.IDLE) {
+			liveBadge(output, pose, font, w, h);
+		}
+		// flat cards stand in front of a curved screen's edges, so nothing of them hides behind the curve
+		pose.pushPose();
+		pose.translate(0F, 0F, curveDepth(screen));
+		statusLine(screen, output, pose, font, w, h);
+		pose.popPose();
+	}
+
+	private static void musicCard(ClientScreen screen, SubmitNodeCollector output, PoseStack pose, Font font,
+	                              float w, float h) {
+		float pad = h * 0.15F;
+		float cover = Math.min(h * 2F - pad * 2F, w * 0.9F);
+		float left = -w + pad;
+		if (screen.coverTexture != null) {
+			quad(output, pose, screen.coverTexture, left, -cover / 2F, left + cover, cover / 2F, LIFT, 0xFFFFFFFF, false);
+		} else {
+			quad(output, pose, white, left, -cover / 2F, left + cover, cover / 2F, LIFT, 0xFF2A2622, false);
+		}
+		float textLeft = left + cover + pad;
+		float textWidth = w - pad - textLeft;
+		if (textWidth <= 0.05F) {
+			return;
+		}
+		float size = Math.min(h * 0.16F, textWidth / 12F);
+		textLeftAligned(output, pose, font, screen.media.title(), textLeft, -size * 1.2F, size, ACCENT, textWidth);
+		textLeftAligned(output, pose, font, screen.media.artist(), textLeft, size * 0.3F, size * 0.8F, TEXT, textWidth);
+		MediaPlayer player = screen.player();
+		long duration = screen.media.durationNanos();
+		if (player != null && duration > 0) {
+			float share = Math.clamp((float) player.position() / duration, 0F, 1F);
+			float barY = size * 1.6F;
+			float barH = Math.max(0.02F, size * 0.15F);
+			quad(output, pose, white, textLeft, barY, textLeft + textWidth, barY + barH, LIFT, 0xFF3A342E, false);
+			quad(output, pose, white, textLeft, barY, textLeft + textWidth * share, barY + barH, LIFT * 2, ACCENT,
+					false);
+		}
+	}
+
+	private static void statusLine(ClientScreen screen, SubmitNodeCollector output, PoseStack pose, Font font,
+	                               float w, float h) {
+		Component message = null;
+		float progress = -1;
+		int color = TEXT;
+		switch (screen.status) {
+			case DOWNLOADING -> {
+				message = Component.translatable("absolutecinema.status.downloading",
+						Math.round(screen.statusProgress * 100));
+				progress = screen.statusProgress;
+			}
+			case CONVERTING -> message = Component.translatable("absolutecinema.status.converting");
+			case BUFFERING -> {
+				float own = screen.download() == null ? 0F : screen.download().progress();
+				message = Component.translatable("absolutecinema.status.buffering", Math.round(own * 100),
+						Math.round(screen.statusProgress * 100));
+				progress = own;
+			}
+			case FAILED -> {
+				message = Component.translatable("absolutecinema.status.failed");
+				color = ERROR;
+			}
+			default -> {
+				if (screen.media != null && screen.player() != null && screen.player().error() != null) {
+					message = Component.translatable("absolutecinema.status.decoder_failed");
+					color = ERROR;
+				} else if (screen.media != null && screen.phase != Phase.IDLE && screen.player() == null
+						&& !ClientConfig.get().playback) {
+					message = Component.translatable("absolutecinema.status.playback_off");
+				}
+			}
+		}
+		if (message == null) {
+			return;
+		}
+		float size = Math.min(h * 0.1F, w * 0.06F);
+		float y = h - size * 2.2F;
+		quad(output, pose, white, -w, y - size * 0.6F, w, h, LIFT, 0xC0000000, false);
+		text(output, pose, font, message, 0, y, size, color, false);
+		if (progress >= 0) {
+			float barH = Math.max(0.015F, size * 0.18F);
+			quad(output, pose, white, -w, h - barH, -w + 2 * w * Math.clamp(progress, 0F, 1F), h, LIFT * 2, ACCENT,
+					false);
+		}
+	}
+
+
+	/** A red "● LIVE" in the top left corner of a screen showing a live stream. */
+	private static void liveBadge(SubmitNodeCollector output, PoseStack pose, Font font, float w, float h) {
+		float size = Math.clamp(h * 0.08F, 0.05F, 0.4F);
+		Component text = Component.translatable("absolutecinema.live");
+		float width = font.width(text) * size / font.lineHeight;
+		float x = -w + size * 0.6F;
+		float y = -h + size * 0.6F;
+		quad(output, pose, white, x - size * 0.3F, y - size * 0.2F, x + width + size * 0.3F, y + size * 1.1F, LIFT * 2,
+				0xD0B3261E, false);
+		pose.pushPose();
+		pose.translate(width / 2F, 0F, 0F);
+		text(output, pose, font, text, x, y, size, 0xFFFFFFFF, false);
+		pose.popPose();
+	}
+
+	/** How far the edges of a curved screen come forward of its middle. */
+	private static float curveDepth(ClientScreen screen) {
+		float curve = screen.info.curve();
+		if (curve < 1F) {
+			return 0F;
+		}
+		double angle = Math.toRadians(curve);
+		double radius = screen.info.width() / angle;
+		return (float) (radius * (1 - Math.cos(angle / 2)));
+	}
+
+	private static Quaternionf turn(ClientScreen screen) {
+		return new Quaternionf()
+				.rotationY((float) Math.toRadians(-screen.info.yaw()))
+				.rotateX((float) Math.toRadians(screen.info.pitch()));
+	}
+
+	/** Pops in over 0.35 s with a little overshoot, for screens put up while you watch. */
+	private static float appear(ClientScreen screen, long now) {
+		if (screen.appearNanos == 0) {
+			return 1F;
+		}
+		float t = (now - screen.appearNanos) / 350_000_000F;
+		if (t >= 1F) {
+			screen.appearNanos = 0;
+			return 1F;
+		}
+		float c = 1.70158F;
+		float x = t - 1F;
+		return Math.max(0.01F, 1F + (c + 1F) * x * x * x + c * x * x);
+	}
+
+	/** The frame behind the picture, seen from both sides: gold for the server's screens, grey for players'. */
+	private static void frame(ClientScreen screen, SubmitNodeCollector output, PoseStack pose) {
+		float w = screen.info.width() / 2F + BORDER;
+		float h = screen.info.height() / 2F + BORDER;
+		int color = screen.info.personal() ? PLAYER_FRAME : SERVER_FRAME;
+		surface(output, pose, white, w, h, screen.info.curve(), -LIFT, color, false);
+		surface(output, pose, white, w, h, screen.info.curve(), -LIFT * 2, 0xFF0A0A0A, true);
+	}
+
+	/** The pill under your own screen to take it by, lit up while aimed at or carried. */
+	private static void handle(ClientScreen screen, SubmitNodeCollector output, PoseStack pose, float h) {
+		Minecraft mc = Minecraft.getInstance();
+		if (mc.player == null || !mc.player.getUUID().equals(screen.info.owner())) {
+			return;
+		}
+		long now = System.nanoTime();
+		boolean lit = WindowController.INSTANCE.holds(screen) || aimedHandle == screen;
+		if (lit && screen.handleHoverNanos == 0) {
+			screen.handleHoverNanos = now;
+		} else if (!lit) {
+			screen.handleHoverNanos = 0;
+		}
+		// glow eases in and out instead of switching
+		screen.handleGlow += ((lit ? 1F : 0F) - screen.handleGlow) * 0.25F;
+		// on hover it hops up once and settles: it says "take me"
+		float hop = 0F;
+		if (screen.handleHoverNanos != 0) {
+			float t = (now - screen.handleHoverNanos) / 1e9F;
+			hop = (float) (Math.abs(Math.sin(t * Math.PI * 3.0)) * Math.exp(-t * 5.0)) * 0.06F;
+		}
+		float glow = screen.handleGlow;
+		float half = screen.handleWidth() / 2F * (1F + 0.15F * glow);
+		float thick = ClientScreen.HANDLE_HEIGHT * (1F + 0.3F * glow);
+		float top = h + ClientScreen.HANDLE_GAP - hop;
+		float bottom = top + thick;
+		int color = lerpColor(0xB0D8D8DC, ACCENT, glow);
+		quad(output, pose, white, -half, top, half, bottom, 0, color, false);
+		quad(output, pose, white, -half, top, half, bottom, -LIFT, color, true);
+	}
+
+	private static int lerpColor(int from, int to, float t) {
+		int result = 0;
+		for (int shift = 0; shift < 32; shift += 8) {
+			int a = from >>> shift & 0xFF;
+			int b = to >>> shift & 0xFF;
+			result |= Math.round(a + (b - a) * t) << shift;
+		}
+		return result;
+	}
+
+	/** Whose screen this is, over its top edge: always for players' screens, for the server's when empty. */
+	private static void label(ClientScreen screen, SubmitNodeCollector output, PoseStack pose, Font font, float w,
+	                          float h) {
+		if (!ClientConfig.get().screenLabels) {
+			return;
+		}
+		float size = Math.clamp(h * 0.09F, 0.06F, 0.35F);
+		if (screen.info.personal()) {
+			text(output, pose, font, Component.literal(screen.info.ownerName()), 0, -h - BORDER - size * 1.3F, size,
+					TEXT, true);
+		} else if (screen.media == null) {
+			text(output, pose, font, Component.literal("★ " + screen.info.name()), 0, -h - BORDER - size * 1.3F, size,
+					ACCENT, true);
+		}
+	}
+
+	/**
+	 * The picture's surface: flat, or bent around the viewer by {@code curve} degrees edge to edge, drawn as
+	 * narrow strips. Half-sizes {@code w}, {@code h}; the middle stays at the center, the edges come forward.
+	 */
+	private static void surface(SubmitNodeCollector output, PoseStack pose, Identifier texture, float w, float h,
+	                            float curve, float z, int argb, boolean back) {
+		if (curve < 1F) {
+			quad(output, pose, texture, -w, -h, w, h, z, argb, back);
+			return;
+		}
+		double angle = Math.toRadians(curve);
+		double radius = 2.0 * w / angle;
+		int strips = Math.max(4, (int) Math.ceil(curve / 4F));
+		output.submitCustomGeometry(pose, (seeThrough ? RenderTypes.textSeeThrough(texture) : RenderTypes.text(texture)), (matrix, consumer) -> {
+			for (int i = 0; i < strips; i++) {
+				double a0 = -angle / 2 + angle * i / strips;
+				double a1 = -angle / 2 + angle * (i + 1) / strips;
+				float x0 = (float) (radius * Math.sin(a0));
+				float x1 = (float) (radius * Math.sin(a1));
+				float z0 = z + (float) (radius * (1 - Math.cos(a0)));
+				float z1 = z + (float) (radius * (1 - Math.cos(a1)));
+				float u0 = (float) i / strips;
+				float u1 = (float) (i + 1) / strips;
+				if (back) {
+					vertex(consumer, matrix, x1, -h, z1, u1, 1, argb);
+					vertex(consumer, matrix, x0, -h, z0, u0, 1, argb);
+					vertex(consumer, matrix, x0, h, z0, u0, 0, argb);
+					vertex(consumer, matrix, x1, h, z1, u1, 0, argb);
+				} else {
+					vertex(consumer, matrix, x0, -h, z0, u0, 1, argb);
+					vertex(consumer, matrix, x1, -h, z1, u1, 1, argb);
+					vertex(consumer, matrix, x1, h, z1, u1, 0, argb);
+					vertex(consumer, matrix, x0, h, z0, u0, 0, argb);
+				}
+			}
+		});
+	}
+
+	// drawing helpers; the screen's plane is local XY, the front looks along +Z, Y up
+
+	private static void quad(SubmitNodeCollector output, PoseStack pose, Identifier texture, float x0, float y0,
+	                         float x1, float y1, float z, int argb, boolean back) {
+		// y0/y1 are measured downward from the top in the callers' terms: flip to Y up
+		float top = -y0;
+		float bottom = -y1;
+		output.submitCustomGeometry(pose, (seeThrough ? RenderTypes.textSeeThrough(texture) : RenderTypes.text(texture)), (matrix, consumer) -> {
+			if (back) {
+				vertex(consumer, matrix, x1, bottom, z, 1, 1, argb);
+				vertex(consumer, matrix, x0, bottom, z, 0, 1, argb);
+				vertex(consumer, matrix, x0, top, z, 0, 0, argb);
+				vertex(consumer, matrix, x1, top, z, 1, 0, argb);
+			} else {
+				vertex(consumer, matrix, x0, bottom, z, 0, 1, argb);
+				vertex(consumer, matrix, x1, bottom, z, 1, 1, argb);
+				vertex(consumer, matrix, x1, top, z, 1, 0, argb);
+				vertex(consumer, matrix, x0, top, z, 0, 0, argb);
+			}
+		});
+	}
+
+	private static void vertex(VertexConsumer consumer, PoseStack.Pose pose, float x, float y, float z, float u,
+	                           float v, int argb) {
+		consumer.addVertex(pose, x, y, z).setColor(argb).setUv(u, v).setLight(LIGHT);
+	}
+
+	/** Centered text, {@code size} blocks high, top at {@code y} (downward). */
+	private static void text(SubmitNodeCollector output, PoseStack pose, Font font, Component text, float x, float y,
+	                         float size, int color, boolean shadow) {
+		FormattedCharSequence line = text.getVisualOrderText();
+		float scale = size / font.lineHeight;
+		float width = font.width(line);
+		pose.pushPose();
+		pose.translate(x, -y, LIFT * 3);
+		pose.scale(scale, -scale, scale);
+		output.submitText(pose, -width / 2F, 0, line, shadow, (seeThrough ? Font.DisplayMode.SEE_THROUGH : Font.DisplayMode.POLYGON_OFFSET), LIGHT, color, 0, 0);
+		pose.popPose();
+	}
+
+	private static void textLeftAligned(SubmitNodeCollector output, PoseStack pose, Font font, String value, float x,
+	                                    float y, float size, int color, float maxWidth) {
+		if (value == null || value.isBlank()) {
+			return;
+		}
+		float scale = size / font.lineHeight;
+		int maxPixels = (int) (maxWidth / scale);
+		String shown = font.plainSubstrByWidth(value, maxPixels);
+		if (shown.length() < value.length() && shown.length() > 1) {
+			shown = font.plainSubstrByWidth(value, maxPixels - font.width("…")) + "…";
+		}
+		pose.pushPose();
+		pose.translate(x, -y, LIFT * 3);
+		pose.scale(scale, -scale, scale);
+		output.submitText(pose, 0, 0, Component.literal(shown).getVisualOrderText(), false,
+				(seeThrough ? Font.DisplayMode.SEE_THROUGH : Font.DisplayMode.POLYGON_OFFSET), LIGHT, color, 0, 0);
+		pose.popPose();
+	}
+
+	private static void ensureWhite() {
+		if (white != null) {
+			return;
+		}
+		NativeImage image = new NativeImage(1, 1, false);
+		image.setPixel(0, 0, 0xFFFFFFFF);
+		white = Identifier.fromNamespaceAndPath(AbsoluteCinema.MOD_ID, "white");
+		Minecraft.getInstance().getTextureManager().register(white, new DynamicTexture(() -> "white", image));
+	}
+}

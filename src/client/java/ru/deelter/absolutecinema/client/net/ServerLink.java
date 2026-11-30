@@ -1,0 +1,273 @@
+package ru.deelter.absolutecinema.client.net;
+
+import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
+import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
+import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
+import net.fabricmc.loader.api.FabricLoader;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.multiplayer.ServerData;
+import net.minecraft.client.multiplayer.resolver.ServerAddress;
+import ru.deelter.absolutecinema.AbsoluteCinema;
+import ru.deelter.absolutecinema.client.screen.ClientScreen;
+import ru.deelter.absolutecinema.client.screen.ScreenRegistry;
+import ru.deelter.absolutecinema.net.CinemaPayload;
+import ru.deelter.absolutecinema.sync.ClockSync;
+import ru.deelter.absolutecinema.sync.MediaInfo;
+import ru.deelter.absolutecinema.sync.Phase;
+import ru.deelter.absolutecinema.sync.Protocol;
+import ru.deelter.absolutecinema.sync.ScreenInfo;
+import ru.deelter.absolutecinema.sync.ScreenStatus;
+import ru.deelter.absolutecinema.sync.Timeline;
+import ru.deelter.absolutecinema.sync.Wire;
+
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.DataInputStream;
+import java.io.DataOutputStream;
+import java.io.IOException;
+import java.net.InetSocketAddress;
+import java.net.URI;
+import java.net.URISyntaxException;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
+
+/**
+ * Connection to the AbsoluteCinema plugin: handshake, clock sync, the relay address, and every screen message.
+ * <p>
+ * After the handshake 8 clock probes go out a tick apart, so the offset is good before anything plays, then one
+ * every 2 seconds. When the relay address arrives FFmpeg is fetched from it in the background, so by the time a
+ * video starts the decoder is there. Nothing here can crash the game: a broken message is logged and dropped,
+ * a missing decoder only shows on the screen.
+ */
+public final class ServerLink {
+
+	private static final int BURST_PROBES = 8;
+	private static final int STEADY_INTERVAL_TICKS = 40;
+	private static final int HELLO_RETRY_TICKS = 40;
+	private static final int MAX_HELLOS = 5;
+
+	/** What the server lets this player do from the menu. */
+	public record Rights(boolean admin, boolean control, boolean ownScreens, boolean votes) {
+	}
+
+	private final ClockSync clock = new ClockSync(16);
+	private Rights rights = new Rights(false, false, true, false);
+	private final Path nativesDir = FabricLoader.getInstance().getGameDir().resolve("absolutecinema/natives");
+	private boolean connected;
+	private int probesSent;
+	private int ticksToProbe;
+	private int hellos;
+	private URI relay;
+	private volatile Path decoder;
+	private volatile String decoderError;
+	private CompletableFuture<Path> installing;
+	private URI installingFrom;
+
+	public void register() {
+		ScreenRegistry.INSTANCE.attach(this);
+		ClientPlayNetworking.registerGlobalReceiver(CinemaPayload.TYPE, (payload, context) -> {
+			byte[] data = payload.data();
+			long receivedAt = System.nanoTime();
+			if (data.length > 0) {
+				context.client().execute(() -> receive(data, receivedAt));
+			}
+		});
+		ClientPlayConnectionEvents.JOIN.register((listener, sender, mc) -> {
+			hellos = 0;
+			ticksToProbe = 1;
+		});
+		ClientPlayConnectionEvents.DISCONNECT.register((listener, mc) -> mc.execute(this::reset));
+		ClientTickEvents.END_CLIENT_TICK.register(this::tick);
+	}
+
+	private void tick(Minecraft mc) {
+		if (mc.getConnection() == null) {
+			return;
+		}
+		if (!connected) {
+			if (hellos < MAX_HELLOS && --ticksToProbe <= 0 && ClientPlayNetworking.canSend(CinemaPayload.TYPE)) {
+				hellos++;
+				ticksToProbe = HELLO_RETRY_TICKS;
+				send(Protocol.C_HELLO, out -> out.writeInt(Protocol.VERSION));
+			}
+			return;
+		}
+		if (--ticksToProbe <= 0) {
+			send(Protocol.C_PING, out -> out.writeLong(System.nanoTime()));
+			probesSent++;
+			ticksToProbe = probesSent < BURST_PROBES ? 1 : STEADY_INTERVAL_TICKS;
+		}
+		ScreenRegistry.INSTANCE.tick(mc);
+	}
+
+	private void receive(byte[] data, long receivedAt) {
+		try (DataInputStream in = new DataInputStream(new ByteArrayInputStream(data))) {
+			byte kind = in.readByte();
+			if (kind == Protocol.S_HELLO) {
+				if (in.readInt() == Protocol.VERSION) {
+					connected = true;
+					probesSent = 0;
+					ticksToProbe = 1;
+				} else {
+					AbsoluteCinema.LOGGER.warn("The server runs another AbsoluteCinema version, update the mod");
+				}
+				return;
+			}
+			if (!connected) {
+				return;
+			}
+			ScreenRegistry screens = ScreenRegistry.INSTANCE;
+			switch (kind) {
+				case Protocol.S_PONG -> clock.addSample(in.readLong(), in.readLong(), receivedAt);
+				case Protocol.S_RELAY -> relay(in.readInt(), Wire.readString(in));
+				case Protocol.S_RESET -> screens.clear();
+				case Protocol.S_MENU -> {
+					boolean open = in.readBoolean();
+					rights = new Rights(in.readBoolean(), in.readBoolean(), in.readBoolean(), in.readBoolean());
+					if (open) {
+						Minecraft mc = Minecraft.getInstance();
+						mc.gui.setScreen(new ru.deelter.absolutecinema.client.gui.CinemaMenu(this,
+								ru.deelter.absolutecinema.client.screen.Aim.lookedAt(mc, 64)));
+					}
+				}
+				case Protocol.S_SCREEN -> screens.upsert(ScreenInfo.read(in));
+				case Protocol.S_SCREEN_REMOVE -> screens.remove(Wire.readUuid(in));
+				case Protocol.S_MEDIA -> screens.media(Wire.readUuid(in), in.readInt(), MediaInfo.read(in));
+				case Protocol.S_MEDIA_CLEAR -> screens.clearMedia(Wire.readUuid(in), in.readInt());
+				case Protocol.S_TIMELINE -> screens.timeline(Wire.readUuid(in), in.readInt(), Phase.of(in.readByte()),
+						Timeline.read(in));
+				case Protocol.S_STATUS -> screens.status(Wire.readUuid(in), ScreenStatus.of(in.readByte()),
+						in.readFloat());
+				case Protocol.S_VIEWERS -> {
+					UUID id = Wire.readUuid(in);
+					int generation = in.readInt();
+					int count = Math.clamp(in.readInt(), 0, 64);
+					List<ClientScreen.Viewer> viewers = new ArrayList<>(count);
+					for (int i = 0; i < count; i++) {
+						viewers.add(new ClientScreen.Viewer(Wire.readUuid(in), in.readLong(), in.readBoolean()));
+					}
+					screens.viewers(id, generation, viewers);
+				}
+				default -> {
+					// from a newer server
+				}
+			}
+		} catch (IOException | RuntimeException e) {
+			AbsoluteCinema.LOGGER.warn("Bad message from the server", e);
+		}
+	}
+
+	/**
+	 * The relay is always reached at the address of the game connection: a server can't send this client to
+	 * some other host. A {@code public-host} is only honored if it names the same server.
+	 */
+	private void relay(int port, String host) {
+		relay = null;
+		Minecraft mc = Minecraft.getInstance();
+		var connection = mc.getConnection();
+		if (port < 1 || port > 65535 || connection == null
+				|| !(connection.getConnection().getRemoteAddress() instanceof InetSocketAddress remote)
+				|| remote.getAddress() == null) {
+			return;
+		}
+		String peer = remote.getAddress().getHostAddress();
+		ServerData server = mc.getCurrentServer();
+		String joined = server == null ? "" : ServerAddress.parseString(server.ip).getHost();
+		String chosen = !host.isEmpty() && host.equalsIgnoreCase(joined) ? joined : peer;
+		try {
+			relay = new URI("http", null, chosen, port, "/", null, null);
+			prepareDecoder();
+		} catch (URISyntaxException e) {
+			AbsoluteCinema.LOGGER.warn("Invalid relay address {}:{}", chosen, port);
+		}
+	}
+
+	/** Fetches FFmpeg from the relay unless it is on disk already; repeated calls share one download. */
+	public synchronized CompletableFuture<Path> prepareDecoder() {
+		URI endpoint = relay;
+		if (decoder != null) {
+			return CompletableFuture.completedFuture(decoder);
+		}
+		if (endpoint == null) {
+			return CompletableFuture.failedFuture(new IOException("the server has no media relay"));
+		}
+		if (installing != null && !installing.isDone() && endpoint.equals(installingFrom)) {
+			return installing;
+		}
+		installingFrom = endpoint;
+		installing = CompletableFuture.supplyAsync(() -> {
+			try {
+				return NativeInstaller.install(endpoint, nativesDir);
+			} catch (Exception e) {
+				throw new CompletionException(e);
+			}
+		}).whenComplete((path, error) -> {
+			if (error == null) {
+				decoder = path;
+				decoderError = null;
+				AbsoluteCinema.LOGGER.info("FFmpeg ready: {}", path);
+			} else {
+				decoderError = (error.getCause() != null ? error.getCause() : error).getMessage();
+				AbsoluteCinema.LOGGER.warn("Cannot get FFmpeg from the server: {}", decoderError);
+			}
+		});
+		return installing;
+	}
+
+	public void send(byte kind, Writer writer) {
+		if (!ClientPlayNetworking.canSend(CinemaPayload.TYPE)) {
+			return;
+		}
+		ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+		try (DataOutputStream out = new DataOutputStream(bytes)) {
+			out.writeByte(kind);
+			writer.write(out);
+		} catch (IOException e) {
+			throw new IllegalStateException(e);
+		}
+		ClientPlayNetworking.send(new CinemaPayload(bytes.toByteArray()));
+	}
+
+	private void reset() {
+		relay = null;
+		connected = false;
+		probesSent = 0;
+		hellos = 0;
+		clock.reset();
+		ScreenRegistry.INSTANCE.clear();
+	}
+
+	public boolean isConnected() {
+		return connected;
+	}
+
+	public Rights rights() {
+		return rights;
+	}
+
+	public ClockSync clock() {
+		return clock;
+	}
+
+	public URI relay() {
+		return relay;
+	}
+
+	/** FFmpeg once it is installed, null before. */
+	public Path decoder() {
+		return decoder;
+	}
+
+	public String decoderError() {
+		return decoderError;
+	}
+
+	@FunctionalInterface
+	public interface Writer {
+		void write(DataOutputStream out) throws IOException;
+	}
+}

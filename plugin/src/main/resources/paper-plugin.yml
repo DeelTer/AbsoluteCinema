@@ -1,0 +1,30 @@
+name: AbsoluteCinema
+version: '${version}'
+main: ru.deelter.absolutecinema.plugin.CinemaPlugin
+loader: ru.deelter.absolutecinema.plugin.CinemaLoader
+api-version: '26.2'
+author: DeelTer
+description: '${description}'
+dependencies:
+  server:
+    MiniPlaceholders:
+      load: BEFORE
+      required: false
+permissions:
+  absolutecinema.admin:
+    description: Create and remove screens, manage tools and the cache
+    default: op
+    children:
+      absolutecinema.control: true
+  absolutecinema.control:
+    description: Play, pause, seek and stop fixed screens
+    default: op
+  absolutecinema.window:
+    description: Open a personal window with /window
+    default: true
+  absolutecinema.window.share:
+    description: Let others nearby see your personal window
+    default: true
+  absolutecinema.window.links:
+    description: Play links to any site in a personal window, not only known platforms
+    default: op
