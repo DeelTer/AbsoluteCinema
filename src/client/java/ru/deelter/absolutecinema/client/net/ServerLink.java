@@ -217,6 +217,14 @@ public final class ServerLink {
 			} else {
 				decoderError = (error.getCause() != null ? error.getCause() : error).getMessage();
 				AbsoluteCinema.LOGGER.warn("Cannot get FFmpeg from the server: {}", decoderError);
+				// try again a bit later: without FFmpeg every screen stays black
+				if (endpoint.equals(relay)) {
+					CompletableFuture.delayedExecutor(30, java.util.concurrent.TimeUnit.SECONDS).execute(() -> {
+						if (decoder == null && endpoint.equals(relay)) {
+							prepareDecoder();
+						}
+					});
+				}
 			}
 		});
 		return installing;

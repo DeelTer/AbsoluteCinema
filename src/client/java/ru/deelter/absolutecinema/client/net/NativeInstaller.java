@@ -82,32 +82,57 @@ final class NativeInstaller {
 		}
 	}
 
+	/** Downloads the archive, resuming the partial file over a few tries: big file, unsteady lines. */
 	private static void download(URI uri, Path dir, Path archive, NativeBundle bundle) throws IOException {
-		Path pending = Files.createTempFile(dir, "archive-", ".part");
-		try {
+		Path pending = dir.resolve(bundle.archive() + ".part");
+		IOException last = null;
+		for (int attempt = 1; attempt <= 6; attempt++) {
+			long have = Files.isRegularFile(pending) ? Files.size(pending) : 0;
 			HttpURLConnection connection = (HttpURLConnection) uri.toURL().openConnection();
 			connection.setInstanceFollowRedirects(false);
 			connection.setUseCaches(false);
 			connection.setConnectTimeout(8000);
 			connection.setReadTimeout(20000);
+			if (have > 0) {
+				connection.setRequestProperty("Range", "bytes=" + have + "-");
+			}
 			try {
-				if (connection.getResponseCode() != 200) {
-					throw new IOException("FFmpeg archive unavailable on the server (HTTP "
-							+ connection.getResponseCode() + ")");
+				int code = connection.getResponseCode();
+				if (code == 416) {
+					Files.deleteIfExists(pending);
+					continue;
 				}
+				if (code != 200 && code != 206) {
+					throw new IOException("FFmpeg archive unavailable on the server (HTTP " + code + ")");
+				}
+				ru.deelter.absolutecinema.client.Debug.log("FFmpeg archive: try {}, from byte {}", attempt,
+						code == 206 ? have : 0);
 				try (InputStream in = connection.getInputStream()) {
-					copy(in, pending);
+					copy(in, pending, code == 206);
+				}
+				if (!trusted(pending, bundle)) {
+					Files.deleteIfExists(pending);
+					throw new IOException("Unexpected FFmpeg archive digest");
+				}
+				Files.move(pending, archive, StandardCopyOption.REPLACE_EXISTING);
+				return;
+			} catch (IOException e) {
+				last = e;
+				ru.deelter.absolutecinema.client.Debug.log("FFmpeg archive: try {} failed: {}", attempt, e.getMessage());
+				if (e.getMessage() != null && e.getMessage().startsWith("FFmpeg archive unavailable")) {
+					throw e;
 				}
 			} finally {
 				connection.disconnect();
 			}
-			if (!trusted(pending, bundle)) {
-				throw new IOException("Unexpected FFmpeg archive digest");
+			try {
+				Thread.sleep(2000L * attempt);
+			} catch (InterruptedException e) {
+				Thread.currentThread().interrupt();
+				throw new IOException("interrupted");
 			}
-			Files.move(pending, archive, StandardCopyOption.REPLACE_EXISTING);
-		} finally {
-			Files.deleteIfExists(pending);
 		}
+		throw last != null ? last : new IOException("FFmpeg archive download failed");
 	}
 
 	private static boolean trusted(Path path, NativeBundle bundle) throws IOException {
@@ -124,7 +149,12 @@ final class NativeInstaller {
 	}
 
 	private static void copy(InputStream in, Path dest) throws IOException {
-		try (OutputStream out = Files.newOutputStream(dest)) {
+		copy(in, dest, false);
+	}
+
+	private static void copy(InputStream in, Path dest, boolean append) throws IOException {
+		try (OutputStream out = append ? Files.newOutputStream(dest, java.nio.file.StandardOpenOption.CREATE,
+				java.nio.file.StandardOpenOption.APPEND) : Files.newOutputStream(dest)) {
 			byte[] buffer = new byte[1 << 16];
 			long total = 0;
 			long started = System.nanoTime();

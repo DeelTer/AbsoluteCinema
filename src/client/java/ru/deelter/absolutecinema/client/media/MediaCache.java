@@ -116,6 +116,16 @@ public final class MediaCache {
 			return Math.min(total, byteAt(from + ahead) + (1L << 20));
 		}
 
+		/** Where a paused download starts again: a third of the window below its end. */
+		long resumeBytes() {
+			long allowed = allowedBytes();
+			if (allowed == Long.MAX_VALUE || allowed >= total) {
+				return allowed;
+			}
+			long ahead = Math.max(10, ClientConfig.get().bufferAheadSeconds) * 1_000_000_000L;
+			return allowed - (byteAt(Math.max(0, playheadNanos) + ahead) - byteAt(Math.max(0, playheadNanos))) / 3;
+		}
+
 		/**
 		 * A late joiner far into the film: downloading from the start would fetch what nobody watches. Playback
 		 * then reads the relay directly for its range, see {@link LocalStream}.
@@ -243,7 +253,9 @@ public final class MediaCache {
 			trim();
 			int failures = 0;
 			while (!download.complete && !download.cancelled && failures < 6) {
-				if (download.total > 0 && (download.downloaded >= download.allowedBytes() || download.playheadOutOfReach())) {
+				// once full, resume only when a good part of the window is used up: one longer fetch, not one a second
+				long resumeAt = download.pausedWhy == null ? download.allowedBytes() : download.resumeBytes();
+				if (download.total > 0 && (download.downloaded >= resumeAt || download.playheadOutOfReach())) {
 					// far enough ahead, or nothing useful to fetch from here: wait without holding a connection
 					String why = download.playheadOutOfReach() ? "playback is far ahead, the relay serves it"
 							: "far enough ahead of playback";
