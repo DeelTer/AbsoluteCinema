@@ -401,10 +401,30 @@ public final class MediaCache {
 		long limit = config.downloadLimitMbps * 125_000L;
 		long now = System.nanoTime();
 		long playhead = d.byteAt(Math.max(0, d.playheadNanos));
-		double floor = DownloadPacing.floor(d.total, d.durationNanos, position, playhead);
-		TimeUnit.NANOSECONDS.sleep(reader.reserve(now, bytes, DownloadPacing.INSTANCE.rate(target, limit, floor)));
+		// what playback needs this moment is never held back: the file's header (FFmpeg reads its index before
+		// the first frame, a megabyte or two on a long video) and the next few seconds from the playhead. Paced,
+		// a late joiner's decoder waited longer for its header than the stall watchdog, which restarted it, again.
+		if (!neededNow(d, position, playhead)) {
+			double floor = DownloadPacing.floor(d.total, d.durationNanos, position, playhead);
+			TimeUnit.NANOSECONDS.sleep(reader.reserve(now, bytes, DownloadPacing.INSTANCE.rate(target, limit, floor)));
+		}
 		// Only reserve shared bandwidth once this reader is ready to use it.
 		TimeUnit.NANOSECONDS.sleep(DownloadPacing.INSTANCE.reserveGlobal(System.nanoTime(), bytes, limit));
+	}
+
+	private static final long HEADER_BYTES = 4L << 20;
+	private static final long NEEDED_SECONDS = 5;
+
+	/** The header, or no further than a few seconds of media past the playhead. */
+	static boolean neededNow(Download d, long position, long playheadByte) {
+		if (position < HEADER_BYTES) {
+			return true;
+		}
+		if (d.total <= 0 || d.durationNanos <= 0) {
+			return false;
+		}
+		long secondBytes = (long) (d.total / (d.durationNanos / 1e9));
+		return position < playheadByte + secondBytes * NEEDED_SECONDS;
 	}
 
 	/** Gives the finished file its final name, if nothing reads the part right now. */

@@ -1378,6 +1378,17 @@ public final class ScreenManager {
 	 * A player moves or removes something queued on a screen they control. Only on the revision they saw: if the
 	 * queue changed since (playback moved on, someone else edited it), nothing happens and they get the list again.
 	 */
+	/** A client lost something of a screen it knows: send it all again, at most every few seconds. */
+	public void onResync(Player player, UUID screenId) {
+		CinemaScreen screen = screens.get(screenId);
+		if (screen == null || !knows(player, screen) || tooSoon(lastResync, player, 3_000_000_000L)) {
+			return;
+		}
+		sendEverything(player, screen);
+	}
+
+	private final Map<UUID, Long> lastResync = new java.util.HashMap<>();
+
 	public void onQueue(Player player, UUID screenId, int revision, byte op, int index, int to) {
 		CinemaScreen screen = controlled(screens.get(screenId));
 		if (screen == null || !knows(player, screen) || !mayControl(player, screen)) {

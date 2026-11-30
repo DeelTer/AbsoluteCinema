@@ -141,7 +141,11 @@ public final class ScreenRegistry {
 
 	public void timeline(UUID id, int generation, Phase phase, Timeline timeline) {
 		ClientScreen screen = screens.get(id);
-		if (screen == null || screen.generation != generation) {
+		if (screen == null) {
+			return;
+		}
+		if (screen.generation != generation) {
+			missed(screen, generation);
 			return;
 		}
 		screen.phase = phase;
@@ -165,8 +169,27 @@ public final class ScreenRegistry {
 		}
 	}
 
+	/**
+	 * The server talks about a newer media than this client knows: the message that changed it was lost. Ask for
+	 * the screen again, at most every few seconds, instead of staying on the old video's last frame.
+	 */
+	private void missed(ClientScreen screen, int generation) {
+		long now = System.nanoTime();
+		if (generation > screen.generation && link != null && now - screen.resyncAt > 5_000_000_000L) {
+			screen.resyncAt = now;
+			ru.deelter.absolutecinema.client.Debug.log("screen {} is at generation {}, the server at {}: asking again",
+					screen.info.name(), screen.generation, generation);
+			UUID id = screen.id();
+			link.send(ru.deelter.absolutecinema.sync.Protocol.C_RESYNC,
+					out -> ru.deelter.absolutecinema.sync.Wire.writeUuid(out, id));
+		}
+	}
+
 	public void viewers(UUID id, int generation, List<ClientScreen.Viewer> viewers) {
 		ClientScreen screen = screens.get(id);
+		if (screen != null && screen.generation != generation) {
+			missed(screen, generation);
+		}
 		if (screen != null && screen.generation == generation) {
 			screen.viewers = viewers;
 			screen.viewersAt = System.nanoTime();

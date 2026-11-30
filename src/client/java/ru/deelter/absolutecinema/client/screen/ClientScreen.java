@@ -30,6 +30,8 @@ public final class ClientScreen {
 	public List<Viewer> viewers = List.of();
 	/** When {@link #viewers} came, to move the heads on between updates. */
 	public long viewersAt;
+	/** When this client last asked the server to send this screen again. */
+	public long resyncAt;
 	/** What is queued after the current media, as the server labels it. */
 	public List<String> queue = List.of();
 	/** The server's revision of {@link #queue}, sent back with edits; and how many are queued in all. */

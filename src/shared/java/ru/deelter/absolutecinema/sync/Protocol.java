@@ -8,7 +8,7 @@ package ru.deelter.absolutecinema.sync;
 public final class Protocol {
 
 	public static final String CHANNEL = "absolutecinema:main";
-	public static final int VERSION = 6;
+	public static final int VERSION = 7;
 	/** Largest message the server sends; the client drops anything bigger. Client messages stay far smaller. */
 	public static final int MAX_SERVER_MESSAGE = 32 * 1024;
 
@@ -35,6 +35,8 @@ public final class Protocol {
 	 * Applied only if {@code revision} is still the screen's: otherwise the list moved on and is sent again.
 	 */
 	public static final byte C_QUEUE = 0x09;
+	/** The client missed something of a screen (a newer generation turned up): {@code uuid screen}. */
+	public static final byte C_RESYNC = 0x0A;
 
 	// server -> client
 
