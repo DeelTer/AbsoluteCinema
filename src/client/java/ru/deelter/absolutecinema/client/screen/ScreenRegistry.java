@@ -187,6 +187,13 @@ public final class ScreenRegistry {
 		ru.deelter.absolutecinema.client.Immersion.reset();
 	}
 
+	/** New players for every screen, downloads kept: after a sound setting changed. */
+	public void restartPlayers() {
+		for (ClientScreen screen : screens.values()) {
+			disposePlayer(screen);
+		}
+	}
+
 	/** Drops every download and player; screens pick their media up again on the next tick. */
 	public void restartMedia() {
 		for (ClientScreen screen : screens.values()) {

@@ -210,7 +210,17 @@ public final class CinemaMenu extends Screen {
 		});
 
 		y += ROW;
-		addRenderableWidget(new AbstractSliderButton(left, y, WIDTH, 20, Component.empty(), config.immersion / 100.0) {
+		addRenderableWidget(Button.builder(Component.translatable(config.spatialAudio
+						? "absolutecinema.menu.sound_spatial" : "absolutecinema.menu.sound_stereo"), b -> {
+					config.spatialAudio = !config.spatialAudio;
+					config.save();
+					// mono for a sound from the screen, stereo for one that ignores where you stand: new players
+					registry.restartPlayers();
+					rebuildIn = 1;
+				}).bounds(left, y, half, 20)
+				.tooltip(Tooltip.create(Component.translatable("absolutecinema.config.spatial_audio.tip"))).build());
+		addRenderableWidget(new AbstractSliderButton(left + half + 4, y, half, 20, Component.empty(),
+				config.immersion / 100.0) {
 			{
 				updateMessage();
 				setTooltip(Tooltip.create(Component.translatable("absolutecinema.config.immersion.tip")));

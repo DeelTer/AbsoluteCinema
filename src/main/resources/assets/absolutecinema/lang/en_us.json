@@ -1,4 +1,6 @@
 {
+  "absolutecinema.menu.sound_spatial": "Sound: from the screen",
+  "absolutecinema.menu.sound_stereo": "Sound: stereo",
   "absolutecinema.version.mismatch": "AbsoluteCinema: this server runs another version of the plugin. Update the mod or ask an admin to update the plugin.",
   "absolutecinema.version.no_answer": "AbsoluteCinema: the server's plugin did not answer. It is probably older than your mod: ask an admin to update it.",
   "absolutecinema.screen.leaving_minutes": "Owner left: screen goes in %s min",

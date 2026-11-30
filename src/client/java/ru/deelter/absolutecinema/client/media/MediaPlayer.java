@@ -294,7 +294,44 @@ public final class MediaPlayer implements AutoCloseable {
 
 	/** The frame to show now, or null if the last one still stands. Give it back with {@link #recycle}. */
 	public VideoDecoder.Frame frame() {
-		return video == null ? null : video.take(position());
+		if (video == null) {
+			return null;
+		}
+		long position = position();
+		VideoDecoder.Frame frame = video.take(position);
+		long now = System.nanoTime();
+		// the game was minimised: nothing took frames, the decoder stopped while the sound went on. Rather than
+		// race through every frame it missed, start the picture again where the sound is.
+		if (frame != null && !paused && !live && position - frame.ptsNanos() > VIDEO_BEHIND
+				&& now - lastSeekLocal > SETTLE && now - videoRestartedAt > VIDEO_RESTART_GAP) {
+			videoRestartedAt = now;
+			ru.deelter.absolutecinema.client.Debug.log("picture {} ms behind the sound, restarting it at {} ms",
+					(position - frame.ptsNanos()) / 1_000_000, position / 1_000_000);
+			restartVideo(position + lead);
+		}
+		return frame;
+	}
+
+	private static final long VIDEO_BEHIND = 1_000_000_000L;
+	private static final long VIDEO_RESTART_GAP = 3_000_000_000L;
+	private long videoRestartedAt;
+
+	/** The picture alone starts again at {@code at}; the sound plays on untouched. */
+	private void restartVideo(long at) {
+		if (video == null || audioOnly) {
+			return;
+		}
+		video.close();
+		video = null;
+		long start = durationNanos > 0 ? Math.clamp(at, 0, Math.max(0, durationNanos - 200_000_000L)) : Math.max(0, at);
+		try {
+			ClientConfig config = ClientConfig.get();
+			video = new VideoDecoder(ffmpeg, download.input(), start, width, height, config.fps,
+					config.hardwareDecoding, pool);
+		} catch (IOException e) {
+			error = e.getMessage();
+			AbsoluteCinema.LOGGER.warn("Cannot restart the picture", e);
+		}
 	}
 
 	public void recycle(VideoDecoder.Frame frame) {
