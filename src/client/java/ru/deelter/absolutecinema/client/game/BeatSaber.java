@@ -40,19 +40,22 @@ public final class BeatSaber {
 		final Vec3 to;
 		final float yaw;
 		final long born;
+		/** Chosen so it reaches you on a beat. */
+		final long flight;
 		boolean done;
 		boolean hinted;
 
-		Note(Kind kind, Vec3 from, Vec3 to, float yaw, long born) {
+		Note(Kind kind, Vec3 from, Vec3 to, float yaw, long born, long flight) {
 			this.kind = kind;
 			this.from = from;
 			this.to = to;
 			this.yaw = yaw;
 			this.born = born;
+			this.flight = flight;
 		}
 
 		double progress(long now) {
-			return (now - born) / (double) FLIGHT_NANOS;
+			return (now - born) / (double) flight;
 		}
 
 		Vec3 position(long now) {
@@ -64,8 +67,8 @@ public final class BeatSaber {
 	private static final double SPAWN_DISTANCE = 16;
 	private static final long FLIGHT_NANOS = 2_000_000_000L;
 	/** No more than this many in the air, and at least this long between two: a game, not a flood. */
-	private static final int MAX_NOTES = 5;
-	private static final long MIN_GAP = 450_000_000L;
+	private static final int MAX_NOTES = 6;
+	private static final long MIN_GAP = 300_000_000L;
 	private static final long OBSTACLE_GAP = 4_000_000_000L;
 	/** A red block can be hit while this close (blocks along its path). */
 	private static final double HIT_FROM = 3.4;
@@ -77,7 +80,13 @@ public final class BeatSaber {
 	private static boolean on;
 	private static final List<Note> notes = new ArrayList<>();
 	private static long lastBeatSeen;
+	/** Recent beats, to tell the tempo and land each block on a coming beat. */
+	private static final java.util.ArrayDeque<Long> beats = new java.util.ArrayDeque<>();
+	/** The lane's direction: kept while you turn to hit, changed only when you face elsewhere for a while. */
+	private static float laneYaw = Float.NaN;
+	private static long facingAwaySince;
 	private static long lastSpawn;
+
 	private static long lastObstacle;
 	private static int score;
 	private static int combo;
@@ -106,6 +115,8 @@ public final class BeatSaber {
 	public static boolean toggle() {
 		on = !on;
 		notes.clear();
+		beats.clear();
+		laneYaw = Float.NaN;
 		score = 0;
 		combo = 0;
 		missed = 0;
@@ -204,7 +215,11 @@ public final class BeatSaber {
 		long now = System.nanoTime();
 		if (beatAt != lastBeatSeen && beat > 0.4F) {
 			lastBeatSeen = beatAt;
-			spawn(mc, now, calm);
+			beats.addLast(beatAt);
+			while (beats.size() > 9) {
+				beats.removeFirst();
+			}
+			spawn(mc, now, beatAt, calm);
 		}
 		judge(mc, now);
 		hint(mc, now);
@@ -213,13 +228,60 @@ public final class BeatSaber {
 		}
 	}
 
-	private static void spawn(Minecraft mc, long now, float calm) {
+	/** The beat period: the median gap of the recent beats, or none yet. */
+	private static long period() {
+		if (beats.size() < 4) {
+			return 0;
+		}
+		List<Long> gaps = new ArrayList<>();
+		Long previous = null;
+		for (long beat : beats) {
+			if (previous != null) {
+				gaps.add(beat - previous);
+			}
+			previous = beat;
+		}
+		gaps.sort(null);
+		long median = gaps.get(gaps.size() / 2);
+		// a beat every 0.25 to 1.2 s; outside that it's not a tempo to trust
+		return median >= 250_000_000L && median <= 1_200_000_000L ? median : 0;
+	}
+
+	/** The lane follows your view only once you have faced elsewhere for three seconds. */
+	private static float laneYaw(Minecraft mc, long now) {
+		float yaw = mc.player.getYRot();
+		if (Float.isNaN(laneYaw)) {
+			laneYaw = yaw;
+		}
+		float off = Math.abs(net.minecraft.util.Mth.wrapDegrees(yaw - laneYaw));
+		if (off < 100F) {
+			facingAwaySince = 0;
+		} else if (facingAwaySince == 0) {
+			facingAwaySince = now;
+		} else if (now - facingAwaySince > 3_000_000_000L) {
+			laneYaw = yaw;
+			facingAwaySince = 0;
+		}
+		return laneYaw;
+	}
+
+	private static void spawn(Minecraft mc, long now, long beatAt, float calm) {
+		float yaw = laneYaw(mc, now);
 		if (notes.size() >= MAX_NOTES || now - lastSpawn < MIN_GAP) {
 			return;
 		}
 		lastSpawn = now;
+		// land on a coming beat: the first one about two seconds from this beat, at the track's tempo
+		long period = period();
+		long flight = FLIGHT_NANOS;
+		if (period > 0) {
+			long beatsAhead = Math.max(1, Math.round((double) FLIGHT_NANOS / period));
+			flight = beatAt + beatsAhead * period - now;
+			if (flight < 1_200_000_000L) {
+				flight += period;
+			}
+		}
 		ThreadLocalRandom random = ThreadLocalRandom.current();
-		float yaw = mc.player.getYRot();
 		Vec3 forward = Vec3.directionFromRotation(0F, yaw);
 		Vec3 right = new Vec3(-forward.z, 0, forward.x);
 		Vec3 eye = mc.player.getEyePosition();
@@ -236,7 +298,7 @@ public final class BeatSaber {
 			case JUMP -> feet.add(0, 0.2, 0);
 		};
 		Vec3 from = target.add(forward.scale(SPAWN_DISTANCE));
-		notes.add(new Note(kind, from, target, yaw, now));
+		notes.add(new Note(kind, from, target, yaw, now, flight));
 	}
 
 	private static void judge(Minecraft mc, long now) {
