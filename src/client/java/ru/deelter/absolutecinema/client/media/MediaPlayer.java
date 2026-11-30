@@ -43,6 +43,9 @@ public final class MediaPlayer implements AutoCloseable {
 	private long wallAnchor;
 	private long lead = 300_000_000L;
 	private long lastSeekLocal;
+	/** When the last seeks happened: too many in a row means seeking does not help here, speed must do. */
+	private final java.util.ArrayDeque<Long> recentSeeks = new java.util.ArrayDeque<>();
+	private long noSeekUntil;
 	private boolean measureLanding;
 	private boolean ended;
 	private String error;
@@ -118,9 +121,15 @@ public final class MediaPlayer implements AutoCloseable {
 			lead = Math.clamp(lead + late, MIN_LEAD, MAX_LEAD);
 		}
 		DriftCorrector.Action action = ClientConfig.get().driftCorrector().decide(target, local, paused);
+		if (action instanceof DriftCorrector.Seek && !paused && now < noSeekUntil) {
+			// seeking kept landing late: catch up by speed for a while instead of restarting again and again
+			action = new DriftCorrector.Rate(target > local ? 1.0 + MAX_CATCH_UP : 1.0 - MAX_CATCH_UP);
+		}
 		switch (action) {
-			case DriftCorrector.Seek seek -> restart(paused ? seek.positionNanos() : seek.positionNanos() + lead,
-					paused, 0);
+			case DriftCorrector.Seek seek -> {
+				countSeek(now);
+				restart(paused ? seek.positionNanos() : seek.positionNanos() + lead, paused, 0);
+			}
 			case DriftCorrector.Rate r -> {
 				applyPause(false);
 				setRate((float) r.rate());
@@ -143,6 +152,33 @@ public final class MediaPlayer implements AutoCloseable {
 		if (this.paused || broken) {
 			restart(-1, false, 0);
 		}
+	}
+
+	private static final double MAX_CATCH_UP = 0.08;
+	private static final int STORM_SEEKS = 3;
+	private static final long STORM_WINDOW = 30_000_000_000L;
+	private static final long STORM_PAUSE = 20_000_000_000L;
+
+	private void countSeek(long now) {
+		recentSeeks.addLast(now);
+		while (!recentSeeks.isEmpty() && now - recentSeeks.peekFirst() > STORM_WINDOW) {
+			recentSeeks.removeFirst();
+		}
+		if (recentSeeks.size() >= STORM_SEEKS) {
+			noSeekUntil = now + STORM_PAUSE;
+			recentSeeks.clear();
+		}
+	}
+
+	/** How many audio outputs are alive, for tests. */
+	public static int activeOutputs() {
+		return AudioOutput.aliveCount();
+	}
+
+	/** Silences everything the mod plays and stops every FFmpeg, for a disconnect or the game closing. */
+	public static void stopEverything() {
+		AudioOutput.closeAll();
+		Processes.killAll();
 	}
 
 	private void restart(long position, boolean paused, long playAtLocal) {

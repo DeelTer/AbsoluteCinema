@@ -71,10 +71,15 @@ public final class MediaRelay implements AutoCloseable {
 		this(root, "127.0.0.1", port, 64);
 	}
 
-	public void restrict(java.util.function.Predicate<java.net.InetAddress> allowed, int perAddressLimit) {
+	public void restrict(java.util.function.Predicate<java.net.InetAddress> allowed, int perAddressLimit,
+	                     int maxMbpsPerConnection) {
 		this.allowed = allowed;
 		this.perAddressLimit = Math.max(1, perAddressLimit);
+		this.bytesPerSecond = maxMbpsPerConnection <= 0 ? 0 : maxMbpsPerConnection * 125_000L;
 	}
+
+	/** Highest speed of one connection, 0 for none. */
+	private volatile long bytesPerSecond;
 
 	public int port() {
 		return server.getAddress().getPort();
@@ -195,6 +200,9 @@ public final class MediaRelay implements AutoCloseable {
 			channel.position(start);
 			ByteBuffer buffer = ByteBuffer.allocate(1 << 16);
 			OutputStream out = exchange.getResponseBody();
+			long rate = bytesPerSecond;
+			long started = System.nanoTime();
+			long sent = 0;
 			while (length > 0) {
 				buffer.clear().limit((int) Math.min(length, buffer.capacity()));
 				int read = channel.read(buffer);
@@ -203,6 +211,19 @@ public final class MediaRelay implements AutoCloseable {
 				}
 				out.write(buffer.array(), 0, read);
 				length -= read;
+				sent += read;
+				if (rate > 0) {
+					// paced: one download can't fill the server's line and lag the game for everyone
+					long wait = started + sent * 1_000_000_000L / rate - System.nanoTime();
+					if (wait > 0) {
+						try {
+							Thread.sleep(wait / 1_000_000L, (int) (wait % 1_000_000L));
+						} catch (InterruptedException e) {
+							Thread.currentThread().interrupt();
+							return;
+						}
+					}
+				}
 			}
 		}
 	}

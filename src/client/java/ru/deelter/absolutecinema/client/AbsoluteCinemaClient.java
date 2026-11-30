@@ -16,13 +16,18 @@ public final class AbsoluteCinemaClient implements ClientModInitializer {
 
 	@Override
 	public void onInitializeClient() {
+		// files from the last session are not needed: a fresh start keeps the disk clean
+		ru.deelter.absolutecinema.client.media.MediaCache.INSTANCE.clearOnStart();
 		link = new ServerLink();
 		link.register();
 		WindowController.INSTANCE.register(link);
 		ClientTickEvents.END_CLIENT_TICK.register(WindowController.INSTANCE::tick);
 		// no FFmpeg may outlive the game
 		net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents.CLIENT_STOPPING.register(
-				mc -> ru.deelter.absolutecinema.client.screen.ScreenRegistry.INSTANCE.clear());
+				mc -> {
+					ru.deelter.absolutecinema.client.screen.ScreenRegistry.INSTANCE.clear();
+					ru.deelter.absolutecinema.client.media.MediaCache.INSTANCE.shutdown();
+				});
 		HudElementRegistry.addLast(Identifier.fromNamespaceAndPath(AbsoluteCinema.MOD_ID, "timeline"),
 				(graphics, delta) -> TimelineHud.extract(graphics));
 		ClientCommandRegistrationCallback.EVENT.register((dispatcher, access) ->

@@ -397,6 +397,44 @@ public final class CinemaMenu extends Screen {
 				: Component.literal(font.plainSubstrByWidth(playing, WIDTH)), width / 2, top + 12, TEXT);
 	}
 
+	/** Everything the buttons show: when it changes, the menu is rebuilt with the new state. */
+	private String state() {
+		if (target == null) {
+			return "create";
+		}
+		ru.deelter.absolutecinema.sync.Timeline t = target.timeline;
+		return target.generation + "|" + target.phase + "|" + t.paused() + "|" + t.loop() + "|"
+				+ (target.solo != null) + "|" + (target.solo != null && target.solo.paused()) + "|"
+				+ (target.media != null) + "|" + target.info.locked() + "|" + link.rights();
+	}
+
+	private String shownState;
+
+	@Override
+	public void tick() {
+		super.tick();
+		if (target != null && ScreenRegistry.INSTANCE.get(target.id()) == null) {
+			// the screen went away while the menu was open
+			onClose();
+			return;
+		}
+		String now = state();
+		if (shownState == null) {
+			shownState = now;
+		} else if (!now.equals(shownState)) {
+			// the server answered (or something else changed it): show the new state
+			shownState = now;
+			rebuildIn = 1;
+		}
+		if (rebuildIn > 0 && --rebuildIn == 0) {
+			String typed = linkBox == null ? "" : linkBox.getValue();
+			rebuild();
+			if (linkBox != null) {
+				linkBox.setValue(typed);
+			}
+		}
+	}
+
 	@Override
 	public boolean isPauseScreen() {
 		return false;

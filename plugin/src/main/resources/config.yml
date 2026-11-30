@@ -59,6 +59,11 @@ relay:
   cache-limit-mb: 10240
   # Simultaneous downloads from the relay
   max-connections: 64
+  # Remove downloaded media nobody played for this many days (own files and what screens show stay). 0 = never
+  keep-days: 3
+  # Highest speed of one download from the relay, megabits per second. The mod paces itself lower; this stops
+  # anything else from filling the server's line. 0 = no limit
+  max-mbps-per-connection: 40
   # Serve files only to the addresses of players online (recommended: the relay is open to the internet otherwise)
   players-only: true
   # Simultaneous downloads from one address

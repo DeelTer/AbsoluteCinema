@@ -25,6 +25,8 @@ import java.util.Map;
 final class AudioOutput implements AutoCloseable {
 
 	static final int SAMPLE_RATE = 48_000;
+	/** Every output alive, so a disconnect can silence all of them at once, even one a screen lost track of. */
+	private static final java.util.Set<AudioOutput> ALIVE = java.util.concurrent.ConcurrentHashMap.newKeySet();
 	private static final int BUFFERS = 8;
 	private static final int CHUNK_FRAMES = 2048;
 
@@ -63,6 +65,7 @@ final class AudioOutput implements AutoCloseable {
 		command.addAll(List.of("-vn", "-sn", "-dn", "-ac", Integer.toString(channels),
 				"-ar", Integer.toString(SAMPLE_RATE), "-f", "s16le", "pipe:1"));
 		process = Processes.start(command);
+		ALIVE.add(this);
 		thread = Thread.ofPlatform().daemon().name("cinema-audio").priority(Thread.MAX_PRIORITY - 1).start(this::run);
 	}
 
@@ -142,6 +145,7 @@ final class AudioOutput implements AutoCloseable {
 			failed = true;
 		} finally {
 			running = false;
+			ALIVE.remove(this);
 			if (source != 0) {
 				try {
 					AL10.alSourceStop(source);
@@ -216,6 +220,16 @@ final class AudioOutput implements AutoCloseable {
 		this.z = z;
 		this.referenceDistance = referenceDistance;
 		this.maxDistance = maxDistance;
+	}
+
+	static int aliveCount() {
+		return ALIVE.size();
+	}
+
+	static void closeAll() {
+		for (AudioOutput output : ALIVE) {
+			output.close();
+		}
 	}
 
 	@Override

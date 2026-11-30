@@ -12,53 +12,73 @@ import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
 import java.nio.file.attribute.FileTime;
 import java.security.MessageDigest;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.Comparator;
 import java.util.HexFormat;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Stream;
 
 /**
- * Preloads media from the server's relay onto disk, continuing where it stopped, and keeps it for next time.
- * Playback reads the relay over HTTP until the file is complete and the local copy after that, so a seek never
- * waits on the network once the download is done.
+ * Downloads media from the server's relay onto disk, once, at a measured pace.
+ * <p>
+ * Each file is fetched by exactly one connection, never faster than a few times its own bitrate, so a film doesn't
+ * fill the player's line and the game's own packets keep flowing. Playback reads the same bytes back through
+ * {@link LocalStream}, waiting for what is not there yet, so nothing is fetched twice. A download nobody watches
+ * any more is stopped. Files not played for {@code cacheKeepMinutes} are deleted, and the whole folder is emptied
+ * when the game starts, so the cache never piles up.
  */
 public final class MediaCache {
 
 	public static final MediaCache INSTANCE = new MediaCache();
 
 	private static final long MAX_FILE = 8L << 30;
+	private static final long MIN_RATE = 400L << 10;
 
 	private final Path folder = FabricLoader.getInstance().getGameDir().resolve("absolutecinema/cache");
 	private final ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor();
+	private final ScheduledExecutorService cleaner = Executors.newSingleThreadScheduledExecutor(
+			Thread.ofPlatform().daemon().name("cinema-cache-cleaner").factory());
 	private final Map<String, Download> downloads = new ConcurrentHashMap<>();
+	private final LocalStream local = new LocalStream(this);
 
 	/** One file being downloaded or done. Fields are read from any thread. */
 	public static final class Download {
 		public final URI uri;
 		public final Path file;
-		private final Path part;
+		final Path part;
+		final String id;
+		final long durationNanos;
 		volatile long downloaded;
 		volatile long total = -1;
 		volatile boolean complete;
+		/** Renamed from .part to its final name; on Windows that waits until no reader holds the part open. */
+		volatile boolean moved;
+		volatile boolean cancelled;
 		volatile String error;
+		volatile long lastUsedNanos = System.nanoTime();
+		/** Screens using it: when it drops to zero the download stops. */
+		final AtomicInteger users = new AtomicInteger();
 		/** A live stream: never downloaded, always read from the relay. */
 		final boolean live;
 
-		Download(URI uri, Path file) {
-			this(uri, file, false);
-		}
-
-		Download(URI uri, Path file, boolean live) {
+		Download(URI uri, Path file, String id, long durationNanos, boolean live) {
 			this.live = live;
 			this.uri = uri;
 			this.file = file;
+			this.id = id;
+			this.durationNanos = durationNanos;
 			this.part = file.resolveSibling(file.getFileName() + ".part");
 		}
 
@@ -79,59 +99,109 @@ public final class MediaCache {
 			return complete ? 1F : t <= 0 ? 0F : (float) Math.min(1.0, (double) downloaded / t);
 		}
 
-		/** What FFmpeg should read: the local file once complete, the relay before. */
+		/** Where the bytes so far are: the finished file, or the part being written. */
+		Path bytes() {
+			return moved ? file : part;
+		}
+
+		/**
+		 * What FFmpeg should read: the local file once complete; before that the local stream, which serves what
+		 * is downloaded and waits for the rest. A live stream reads the relay directly.
+		 */
 		public String input() {
-			return complete && !live ? file.toString() : uri.toString();
+			lastUsedNanos = System.nanoTime();
+			if (live) {
+				return uri.toString();
+			}
+			return complete ? bytes().toString() : INSTANCE.local.url(this);
 		}
 	}
 
 	private MediaCache() {
+		cleaner.scheduleWithFixedDelay(this::clean, 1, 1, TimeUnit.MINUTES);
 	}
 
-	public Download get(URI uri) {
-		return downloads.computeIfAbsent(uri.toString(), key -> {
-			Download download = new Download(uri, folder.resolve(name(uri)));
-			if (Files.isRegularFile(download.file)) {
-				download.complete = true;
-				touch(download.file);
-			} else {
-				executor.execute(() -> run(download));
+	/** Empties the folder: called once when the game starts. */
+	public void clearOnStart() {
+		if (!ClientConfig.get().clearCacheOnStart) {
+			return;
+		}
+		deleteAll(folder);
+	}
+
+	/** A screen starts using this file: download it if needed. */
+	public Download acquire(URI uri, long durationNanos) {
+		Download download = downloads.compute(uri.toString(), (key, existing) -> {
+			if (existing != null && !existing.cancelled && existing.error == null) {
+				return existing;
 			}
-			return download;
+			Download fresh = new Download(uri, folder.resolve(name(uri)), hash(uri.toString()), durationNanos, false);
+			if (Files.isRegularFile(fresh.file)) {
+				fresh.complete = true;
+				fresh.moved = true;
+				touch(fresh.file);
+			} else {
+				executor.execute(() -> run(fresh));
+			}
+			return fresh;
 		});
+		download.users.incrementAndGet();
+		download.lastUsedNanos = System.nanoTime();
+		return download;
 	}
 
-	/** Drops finished and failed downloads from memory; running ones keep going. */
-	public void forgetIdle() {
-		downloads.values().removeIf(d -> d.complete || d.error != null);
+	/** A screen no longer uses this file. The last one to let go stops its download. */
+	public void release(Download download) {
+		if (download == null || download.live) {
+			return;
+		}
+		download.lastUsedNanos = System.nanoTime();
+		if (download.users.decrementAndGet() <= 0 && !download.complete) {
+			download.cancelled = true;
+			downloads.remove(download.uri.toString(), download);
+		}
 	}
 
 	/** A live stream's playlist: nothing to download, playback reads the relay. */
 	public Download live(URI uri) {
-		return new Download(uri, folder.resolve("live"), true);
+		return new Download(uri, folder.resolve("live"), "live", 0, true);
 	}
 
-	public boolean isLive(Download download) {
-		return download.live;
-	}
-
-	/** Forgets a failed download so the next {@link #get} tries again. */
-	public void retry(Download download) {
-		if (download.error != null) {
-			downloads.remove(download.uri.toString(), download);
+	/** Stops every download, for a disconnect. Finished files stay until the cleaner removes them. */
+	public void stopAll() {
+		for (Download download : downloads.values()) {
+			download.cancelled = true;
 		}
+		downloads.clear();
+		local.stop();
+	}
+
+	/** The game closes: stop everything, threads included. */
+	public void shutdown() {
+		stopAll();
+		cleaner.shutdownNow();
+		executor.shutdownNow();
+	}
+
+	Download byId(String id) {
+		for (Download download : downloads.values()) {
+			if (download.id.equals(id)) {
+				return download;
+			}
+		}
+		return null;
 	}
 
 	private void run(Download download) {
 		try {
 			Files.createDirectories(folder);
 			trim();
-			for (int attempt = 0; attempt < 5 && !download.complete; attempt++) {
+			for (int attempt = 0; attempt < 6 && !download.complete && !download.cancelled; attempt++) {
 				try {
 					fetch(download);
 				} catch (IOException e) {
 					download.error = e.getMessage();
-					Thread.sleep(1000L << attempt);
+					Thread.sleep(1000L << Math.min(attempt, 4));
 				}
 			}
 			if (download.complete) {
@@ -142,9 +212,16 @@ public final class MediaCache {
 		} catch (IOException e) {
 			download.error = e.getMessage();
 		}
+		if (download.cancelled && !download.complete) {
+			try {
+				Files.deleteIfExists(download.part);
+			} catch (IOException ignored) {
+				// the cleaner takes it later
+			}
+		}
 	}
 
-	private void fetch(Download download) throws IOException {
+	private void fetch(Download download) throws IOException, InterruptedException {
 		long have = Files.isRegularFile(download.part) ? Files.size(download.part) : 0;
 		HttpURLConnection connection = (HttpURLConnection) download.uri.toURL().openConnection();
 		connection.setInstanceFollowRedirects(false);
@@ -166,27 +243,113 @@ public final class MediaCache {
 				throw new IOException("file too large");
 			}
 			download.downloaded = have;
+			long rate = rate(download);
+			long windowStart = System.nanoTime();
+			long windowBytes = 0;
 			try (InputStream in = connection.getInputStream();
 			     OutputStream out = Files.newOutputStream(download.part, StandardOpenOption.CREATE,
 					     have > 0 ? StandardOpenOption.APPEND : StandardOpenOption.TRUNCATE_EXISTING,
 					     StandardOpenOption.WRITE)) {
-				byte[] buffer = new byte[1 << 16];
+				byte[] buffer = new byte[32 << 10];
 				for (int read; (read = in.read(buffer)) != -1; ) {
+					if (download.cancelled) {
+						return;
+					}
 					out.write(buffer, 0, read);
+					out.flush();
 					download.downloaded += read;
 					if (download.downloaded > MAX_FILE) {
 						throw new IOException("file too large");
+					}
+					// pace: never ahead of the allowed rate, measured over the whole download
+					windowBytes += read;
+					long due = windowStart + windowBytes * 1_000_000_000L / rate;
+					long wait = due - System.nanoTime();
+					if (wait > 0) {
+						Thread.sleep(wait / 1_000_000L, (int) (wait % 1_000_000L));
 					}
 				}
 			}
 			if (download.total > 0 && download.downloaded != download.total) {
 				throw new IOException("download cut short");
 			}
-			Files.move(download.part, download.file, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
 			download.complete = true;
+			moveFinished(download);
 		} finally {
 			connection.disconnect();
 		}
+	}
+
+	/**
+	 * Bytes per second for this file: the player's own limit if set, else three times the media's bitrate, which
+	 * keeps well ahead of playback without filling the line.
+	 */
+	private static long rate(Download download) {
+		int limitMbps = ClientConfig.get().downloadLimitMbps;
+		if (limitMbps > 0) {
+			return Math.max(MIN_RATE / 4, limitMbps * 125_000L);
+		}
+		if (download.total > 0 && download.durationNanos > 0) {
+			double bytesPerSecond = download.total / (download.durationNanos / 1e9);
+			return Math.max(MIN_RATE, (long) (bytesPerSecond * 3));
+		}
+		return 2L << 20;
+	}
+
+	/** Gives the finished file its final name, if nothing reads the part right now. */
+	private static void moveFinished(Download download) {
+		if (download.moved || !download.complete) {
+			return;
+		}
+		try {
+			Files.move(download.part, download.file, StandardCopyOption.REPLACE_EXISTING);
+			download.moved = true;
+		} catch (IOException e) {
+			// open by a reader on Windows: the cleaner tries again
+		}
+	}
+
+	// cleaning
+
+	/** Removes files not played for {@code cacheKeepMinutes}, and pieces of stopped downloads. */
+	private void clean() {
+		try {
+			if (!Files.isDirectory(folder)) {
+				return;
+			}
+			for (Download download : downloads.values()) {
+				moveFinished(download);
+			}
+			long keep = Duration.ofMinutes(Math.max(1, ClientConfig.get().cacheKeepMinutes)).toMillis();
+			long now = System.currentTimeMillis();
+			List<Path> files;
+			try (Stream<Path> list = Files.list(folder)) {
+				files = list.filter(Files::isRegularFile).toList();
+			}
+			for (Path file : files) {
+				if (inUse(file)) {
+					continue;
+				}
+				if (now - modified(file).toMillis() > keep) {
+					Files.deleteIfExists(file);
+				}
+			}
+		} catch (IOException | RuntimeException e) {
+			AbsoluteCinema.LOGGER.debug("Cannot clean media cache", e);
+		}
+	}
+
+	private boolean inUse(Path file) {
+		for (Download download : downloads.values()) {
+			if ((download.file.equals(file) || download.part.equals(file)) && (download.users.get() > 0
+					|| System.nanoTime() - download.lastUsedNanos < TimeUnit.MINUTES.toNanos(1))) {
+				if (download.complete) {
+					touch(file);
+				}
+				return true;
+			}
+		}
+		return false;
 	}
 
 	/** Deletes what was used longest ago until the folder fits the limit. */
@@ -204,8 +367,7 @@ public final class MediaCache {
 				if (used <= limit) {
 					break;
 				}
-				boolean busy = downloads.values().stream().anyMatch(d -> d.file.equals(file) || d.part.equals(file));
-				if (!busy) {
+				if (!inUse(file)) {
 					used -= Files.size(file);
 					Files.deleteIfExists(file);
 				}
@@ -215,11 +377,24 @@ public final class MediaCache {
 		}
 	}
 
+	private static void deleteAll(Path dir) {
+		if (!Files.isDirectory(dir)) {
+			return;
+		}
+		try (Stream<Path> files = Files.list(dir)) {
+			for (Path file : files.toList()) {
+				Files.deleteIfExists(file);
+			}
+		} catch (IOException e) {
+			AbsoluteCinema.LOGGER.debug("Cannot empty media cache", e);
+		}
+	}
+
 	private static void touch(Path file) {
 		try {
 			Files.setLastModifiedTime(file, FileTime.from(Instant.now()));
 		} catch (IOException ignored) {
-			// only a hint for trimming
+			// only a hint for cleaning
 		}
 	}
 
@@ -233,11 +408,15 @@ public final class MediaCache {
 
 	/** Same file on another server is another file: name from the whole address. */
 	private static String name(URI uri) {
+		String path = uri.getPath();
+		String extension = path.substring(path.lastIndexOf('.') + 1).replaceAll("[^a-z0-9]", "");
+		return hash(uri.toString()) + "." + extension;
+	}
+
+	private static String hash(String value) {
 		try {
-			byte[] digest = MessageDigest.getInstance("SHA-256").digest(uri.toString().getBytes(StandardCharsets.UTF_8));
-			String path = uri.getPath();
-			String extension = path.substring(path.lastIndexOf('.') + 1).replaceAll("[^a-z0-9]", "");
-			return HexFormat.of().formatHex(digest, 0, 12) + "." + extension;
+			byte[] digest = MessageDigest.getInstance("SHA-256").digest(value.getBytes(StandardCharsets.UTF_8));
+			return HexFormat.of().formatHex(digest, 0, 12);
 		} catch (Exception e) {
 			throw new IllegalStateException(e);
 		}

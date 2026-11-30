@@ -258,8 +258,10 @@ public final class ScreenRenderer {
 		float w = screen.info.width() / 2F + BORDER;
 		float h = screen.info.height() / 2F + BORDER;
 		int color = screen.info.personal() ? PLAYER_FRAME : SERVER_FRAME;
-		surface(output, pose, white, w, h, screen.info.curve(), -LIFT, color, false);
-		surface(output, pose, white, w, h, screen.info.curve(), -LIFT * 2, 0xFF0A0A0A, true);
+		// bent on the screen's own radius: the same angle on a wider frame would stand out in front of the screen
+		float curve = screen.info.curve() * w / (screen.info.width() / 2F);
+		surface(output, pose, white, w, h, curve, -LIFT, color, false);
+		surface(output, pose, white, w, h, curve, -LIFT * 2, 0xFF0A0A0A, true);
 	}
 
 	/** The pill under your own screen to take it by, lit up while aimed at or carried. */

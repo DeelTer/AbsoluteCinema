@@ -50,7 +50,7 @@ public final class CinemaPlugin extends JavaPlugin {
 		try {
 			MediaLibrary library = new MediaLibrary(relayRoot.resolve("media"), cacheLimit());
 			importer = new MediaImporter(getSLF4JLogger(), tools, library, () -> screens == null
-					? java.util.Set.of() : screens.pinnedMedia(), ImportSettings.from(getConfig().getConfigurationSection("sources")));
+					? java.util.Set.of() : screens.pinnedMediaSnapshot(), ImportSettings.from(getConfig().getConfigurationSection("sources")));
 			storage = new ScreenStorage(getSLF4JLogger(), getDataPath(), getConfig().getConfigurationSection("storage"));
 		} catch (Exception e) {
 			getSLF4JLogger().error("Cannot start AbsoluteCinema storage, disabling", e);
@@ -76,6 +76,19 @@ public final class CinemaPlugin extends JavaPlugin {
 			}
 			playerAddresses = java.util.Set.copyOf(addresses);
 		}, 1L, 20L);
+
+		// imports nobody played for relay.keep-days go, once an hour, off the main thread
+		getServer().getScheduler().runTaskTimerAsynchronously(this, () -> {
+			if (importer == null || screens == null) {
+				return;
+			}
+			java.util.Set<String> pinned = screens.pinnedMediaSnapshot();
+			int removed = importer.library().removeOlderThan(getConfig().getInt("relay.keep-days", 3), pinned);
+			if (removed > 0) {
+				getSLF4JLogger().info("Removed {} media not played for {} days", removed,
+						getConfig().getInt("relay.keep-days", 3));
+			}
+		}, 20L * 60, 20L * 3600);
 
 		getLifecycleManager().registerEventHandler(LifecycleEvents.COMMANDS, event -> {
 			event.registrar().register(new CinemaCommand(this).build(), "AbsoluteCinema screens and playback");
@@ -122,7 +135,8 @@ public final class CinemaPlugin extends JavaPlugin {
 					getConfig().getInt("relay.port", 8765), getConfig().getInt("relay.max-connections", 64));
 			boolean onlyPlayers = getConfig().getBoolean("relay.players-only", true);
 			relay.restrict(address -> !onlyPlayers || address.isLoopbackAddress() || playerAddresses.contains(address),
-					getConfig().getInt("relay.per-ip-connections", 4));
+					getConfig().getInt("relay.per-ip-connections", 4),
+					getConfig().getInt("relay.max-mbps-per-connection", 40));
 			getSLF4JLogger().info("Media relay listens on port {}", relay.port());
 		} catch (Exception e) {
 			getSLF4JLogger().error("Cannot start the media relay on port {}: {}. Is the port free?",

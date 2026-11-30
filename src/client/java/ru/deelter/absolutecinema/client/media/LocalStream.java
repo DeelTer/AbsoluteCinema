@@ -1,0 +1,164 @@
+package ru.deelter.absolutecinema.client.media;
+
+import com.sun.net.httpserver.HttpExchange;
+import com.sun.net.httpserver.HttpServer;
+import ru.deelter.absolutecinema.AbsoluteCinema;
+
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.InetAddress;
+import java.net.InetSocketAddress;
+import java.nio.ByteBuffer;
+import java.nio.channels.FileChannel;
+import java.nio.file.StandardOpenOption;
+import java.util.concurrent.Executors;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+/**
+ * A tiny HTTP server on the loopback address that gives FFmpeg a file while it is still being downloaded.
+ * <p>
+ * What is downloaded already is served from disk; for what is not, the answer waits until it arrives. Only a seek
+ * far beyond the downloaded part is fetched from the relay directly, for that range, so a jump to the end doesn't
+ * wait for the whole file. Nothing outside this machine can connect: it listens on 127.0.0.1 only.
+ */
+final class LocalStream {
+
+	private static final Pattern RANGE = Pattern.compile("bytes=(\\d+)-(\\d*)");
+	private static final Pattern PATH = Pattern.compile("/s/([0-9a-f]{24})");
+	/** Further ahead than this is fetched from the relay instead of waited for. */
+	private static final long WAIT_AHEAD = 24L << 20;
+	private static final long STALL_NANOS = 60_000_000_000L;
+
+	private final MediaCache cache;
+	private HttpServer server;
+
+	LocalStream(MediaCache cache) {
+		this.cache = cache;
+	}
+
+	synchronized String url(MediaCache.Download download) {
+		if (server == null) {
+			try {
+				server = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 16);
+				server.createContext("/s/", this::serve);
+				server.setExecutor(Executors.newVirtualThreadPerTaskExecutor());
+				server.start();
+			} catch (IOException e) {
+				AbsoluteCinema.LOGGER.warn("Cannot start the local media stream, reading the relay directly", e);
+				return download.uri.toString();
+			}
+		}
+		return "http://127.0.0.1:" + server.getAddress().getPort() + "/s/" + download.id;
+	}
+
+	/**
+	 * Stops the server. Its dispatcher thread is not a daemon: left running it keeps the game from ever closing.
+	 * The next {@link #url} starts it again.
+	 */
+	synchronized void stop() {
+		if (server != null) {
+			server.stop(0);
+			server = null;
+		}
+	}
+
+	private void serve(HttpExchange exchange) throws IOException {
+		try (exchange) {
+			Matcher path = PATH.matcher(exchange.getRequestURI().getPath());
+			MediaCache.Download download = path.matches() ? cache.byId(path.group(1)) : null;
+			if (download == null || !waitForSize(download)) {
+				exchange.sendResponseHeaders(404, -1);
+				return;
+			}
+			long total = download.total;
+			long start = 0;
+			long end = total - 1;
+			String range = exchange.getRequestHeaders().getFirst("Range");
+			if (range != null) {
+				Matcher match = RANGE.matcher(range.strip());
+				if (!match.matches() || Long.parseLong(match.group(1)) >= total) {
+					exchange.getResponseHeaders().set("Content-Range", "bytes */" + total);
+					exchange.sendResponseHeaders(416, -1);
+					return;
+				}
+				start = Long.parseLong(match.group(1));
+				if (!match.group(2).isEmpty()) {
+					end = Math.min(end, Long.parseLong(match.group(2)));
+				}
+				exchange.getResponseHeaders().set("Content-Range", "bytes " + start + "-" + end + "/" + total);
+			}
+			exchange.getResponseHeaders().set("Accept-Ranges", "bytes");
+			long length = end - start + 1;
+			exchange.sendResponseHeaders(range == null ? 200 : 206, length);
+			if (!download.complete && start > download.downloaded + WAIT_AHEAD) {
+				fromRelay(download, start, end, exchange.getResponseBody());
+			} else {
+				fromDisk(download, start, end, exchange.getResponseBody());
+			}
+		} catch (IOException e) {
+			// FFmpeg closed the connection, usually for a seek
+		}
+	}
+
+	/** The first response of the relay gives the size: wait for it a little. */
+	private static boolean waitForSize(MediaCache.Download download) {
+		long deadline = System.nanoTime() + 15_000_000_000L;
+		while (download.total <= 0 && !download.cancelled && System.nanoTime() < deadline) {
+			sleep(50);
+		}
+		return download.total > 0;
+	}
+
+	private static void fromDisk(MediaCache.Download download, long start, long end, OutputStream out)
+			throws IOException {
+		long position = start;
+		long lastProgress = System.nanoTime();
+		ByteBuffer buffer = ByteBuffer.allocate(1 << 16);
+		try (FileChannel channel = FileChannel.open(download.bytes(), StandardOpenOption.READ)) {
+			while (position <= end) {
+				long available = download.complete ? download.total : download.downloaded;
+				if (position >= available) {
+					if (download.cancelled || System.nanoTime() - lastProgress > STALL_NANOS) {
+						return;
+					}
+					sleep(20);
+					continue;
+				}
+				buffer.clear().limit((int) Math.min(buffer.capacity(), Math.min(available, end + 1) - position));
+				int read = channel.read(buffer, position);
+				if (read <= 0) {
+					sleep(20);
+					continue;
+				}
+				out.write(buffer.array(), 0, read);
+				position += read;
+				lastProgress = System.nanoTime();
+			}
+		}
+	}
+
+	private static void fromRelay(MediaCache.Download download, long start, long end, OutputStream out)
+			throws IOException {
+		HttpURLConnection connection = (HttpURLConnection) download.uri.toURL().openConnection();
+		connection.setInstanceFollowRedirects(false);
+		connection.setConnectTimeout(10_000);
+		connection.setReadTimeout(30_000);
+		connection.setRequestProperty("Range", "bytes=" + start + "-" + end);
+		try (InputStream in = connection.getInputStream()) {
+			in.transferTo(out);
+		} finally {
+			connection.disconnect();
+		}
+	}
+
+	private static void sleep(long millis) {
+		try {
+			Thread.sleep(millis);
+		} catch (InterruptedException e) {
+			Thread.currentThread().interrupt();
+		}
+	}
+}

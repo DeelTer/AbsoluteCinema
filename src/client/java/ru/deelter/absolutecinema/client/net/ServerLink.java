@@ -80,7 +80,11 @@ public final class ServerLink {
 			hellos = 0;
 			ticksToProbe = 1;
 		});
-		ClientPlayConnectionEvents.DISCONNECT.register((listener, mc) -> mc.execute(this::reset));
+		ClientPlayConnectionEvents.DISCONNECT.register((listener, mc) -> {
+			// silence at once, on whatever thread this runs: a deferred task may never run if the game closes
+			ru.deelter.absolutecinema.client.media.MediaPlayer.stopEverything();
+			mc.execute(this::reset);
+		});
 		ClientTickEvents.END_CLIENT_TICK.register(this::tick);
 	}
 

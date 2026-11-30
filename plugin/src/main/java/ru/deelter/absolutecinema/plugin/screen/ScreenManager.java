@@ -124,6 +124,13 @@ public final class ScreenManager {
 		return id == null ? null : screens.get(id);
 	}
 
+	/** {@link #pinnedMedia()} kept up to date each second, for threads other than the main one. */
+	private volatile Set<String> pinnedSnapshot = Set.of();
+
+	public Set<String> pinnedMediaSnapshot() {
+		return pinnedSnapshot;
+	}
+
 	/** Keys of media screens hold, which the cache must keep. */
 	public Set<String> pinnedMedia() {
 		Set<String> keys = new HashSet<>();
@@ -190,7 +197,7 @@ public final class ScreenManager {
 		screen.setWidth(ScreenInfo.clampSize(width));
 		screen.setHeight(ScreenInfo.clampSize(height));
 		screen.setCurve(ScreenInfo.clampCurve(curve));
-		screen.setHearRadius(Math.max(16, (int) Math.ceil(width * 3)));
+		screen.setHearRadius(Math.max(32, (int) Math.ceil(width * 5)));
 		screens.put(screen.getId(), screen);
 		changed(screen);
 		return screen;
@@ -674,7 +681,7 @@ public final class ScreenManager {
 			tell(player, "screen-exists", "name", clean);
 			return;
 		}
-		Placement placement = Placement.at(player, height);
+		Placement placement = Placement.at(player, Math.clamp(width, 0.5F, ScreenInfo.MAX_SIZE), height);
 		if (placement == null) {
 			tell(player, "no-target-block");
 			return;
@@ -861,6 +868,9 @@ public final class ScreenManager {
 			if (ticks % settings.viewersIntervalTicks() == 0 && screen.getMedia() != null) {
 				broadcastViewers(screen);
 			}
+		}
+		if (ticks % 20 == 0) {
+			pinnedSnapshot = Set.copyOf(pinnedMedia());
 		}
 		if (ticks % 600 == 0) {
 			for (CinemaScreen screen : screens.values()) {

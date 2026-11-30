@@ -208,7 +208,7 @@ public final class CinemaCommand {
 			feedback.send(player, "screen-exists", "name", name);
 			return 0;
 		}
-		Placement placement = placement(player, height);
+		Placement placement = placement(player, width, height);
 		if (placement == null) {
 			feedback.send(player, "no-target-block");
 			return 0;
@@ -218,8 +218,8 @@ public final class CinemaCommand {
 		return Command.SINGLE_SUCCESS;
 	}
 
-	private static Placement placement(Player player, float height) {
-		return Placement.at(player, height);
+	private static Placement placement(Player player, float width, float height) {
+		return Placement.at(player, width, height);
 	}
 
 	private CinemaScreen screen(CommandContext<CommandSourceStack> context) {
@@ -337,7 +337,7 @@ public final class CinemaCommand {
 			feedback.send(context.getSource().getSender(), "players-only");
 			return 0;
 		}
-		Placement placement = placement(player, screen.getHeight());
+		Placement placement = placement(player, screen.getWidth(), screen.getHeight());
 		if (placement == null) {
 			feedback.send(player, "no-target-block");
 			return 0;
@@ -355,7 +355,11 @@ public final class CinemaCommand {
 		}
 		float width = FloatArgumentType.getFloat(context, "width");
 		float height = FloatArgumentType.getFloat(context, "height");
-		// keep the bottom edge where it was
+		// keep the bottom left corner where it was: the screen grows right and up
+		double rad = Math.toRadians(screen.getYaw());
+		double along = (width - screen.getWidth()) / 2.0;
+		screen.setX(screen.getX() + Math.cos(rad) * along);
+		screen.setZ(screen.getZ() + Math.sin(rad) * along);
 		screen.setY(screen.getY() - screen.getHeight() / 2.0 + height / 2.0);
 		screen.setWidth(width);
 		screen.setHeight(height);

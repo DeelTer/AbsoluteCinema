@@ -22,8 +22,10 @@ final class Processes {
 
 	static Process start(List<String> command) throws IOException {
 		Process process = new ProcessBuilder(command).redirectError(ProcessBuilder.Redirect.DISCARD).start();
+		// no onExit() callback: it runs on the JVM's "process reaper" thread, whose tiny stack the game's error
+		// handler overflows, killing that thread for every process after; finished ones are dropped here instead
+		RUNNING.removeIf(running -> !running.isAlive());
 		RUNNING.add(process);
-		process.onExit().thenRun(() -> RUNNING.remove(process));
 		return process;
 	}
 

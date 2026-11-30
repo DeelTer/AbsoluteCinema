@@ -2,30 +2,183 @@ package ru.deelter.absolutecinema.test;
 
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
-import net.minecraft.client.gui.screens.*;
+import net.minecraft.client.gui.screens.ConnectScreen;
+import net.minecraft.client.gui.screens.TitleScreen;
 import net.minecraft.client.multiplayer.ServerData;
 import net.minecraft.client.multiplayer.resolver.ServerAddress;
+import net.minecraft.network.chat.Component;
 import ru.deelter.absolutecinema.client.AbsoluteCinemaClient;
-import java.util.concurrent.TimeUnit;
+import ru.deelter.absolutecinema.client.media.MediaPlayer;
+import ru.deelter.absolutecinema.client.screen.ClientScreen;
+import ru.deelter.absolutecinema.client.screen.ScreenRegistry;
+import ru.deelter.absolutecinema.sync.Phase;
+import ru.deelter.absolutecinema.sync.Protocol;
+import ru.deelter.absolutecinema.sync.Wire;
 
+import java.util.function.Predicate;
+
+/**
+ * The whole thing against a real Paper with the plugin: connect, put up a screen, play a real video, check it
+ * plays in step with the server, pause, seek, open an own screen from the menu's message, remove both, leave, and
+ * check nothing plays any more. Screenshots of each step go to the run folder's screenshots.
+ * <p>
+ * Run: {@code gradlew runClientGameTest -PpaperAddress=127.0.0.1:25599} with the Paper of {@code :plugin:runServer}.
+ */
 public final class PaperGameTest implements FabricClientGameTest {
-    public void runTest(ClientGameTestContext context) {
-        String address=System.getProperty("cinema.test.paper");
-        if (address==null) throw new IllegalStateException("Supply -PpaperAddress=localhost:PORT for the Paper integration test");
-        context.runOnClient(mc -> ConnectScreen.startConnecting(new TitleScreen(),mc,ServerAddress.parseString(address),
-            new ServerData("AbsoluteCinema test",address,ServerData.Type.OTHER),false,null));
-        context.waitFor(mc -> mc.player!=null && AbsoluteCinemaClient.link().clock().isReady() && AbsoluteCinemaClient.link().relay()!=null,1200);
-        try {
-            ru.deelter.absolutecinema.client.net.NativeFailureCheck.run();
-            var decoder=context.computeOnClient(mc -> AbsoluteCinemaClient.link().prepareDecoder()).get(120,TimeUnit.SECONDS);
-            var process=new ProcessBuilder(decoder.toString(),"-version").redirectOutput(ProcessBuilder.Redirect.DISCARD).redirectError(ProcessBuilder.Redirect.DISCARD).start();
-            try {
-                if (!process.waitFor(10,TimeUnit.SECONDS) || process.exitValue()!=0) throw new AssertionError("FFmpeg probe failed");
-            } finally { process.destroyForcibly(); }
-        } catch(Exception ex) { throw new AssertionError("Cannot prepare FFmpeg through Paper relay",ex); }
-        finally {
-            context.runOnClient(client -> client.disconnectFromWorld(net.minecraft.network.chat.Component.empty()));
-            context.setScreen(TitleScreen::new);
-        }
-    }
+
+	private static final String VIDEO = System.getProperty("cinema.test.video", "jNQXAC9IVRw");
+	private static final int SECOND = 20;
+
+	@Override
+	public void runTest(ClientGameTestContext context) {
+		String address = System.getProperty("cinema.test.paper");
+		if (address == null) {
+			throw new IllegalStateException("Supply -PpaperAddress=host:port for the Paper integration test");
+		}
+		context.runOnClient(mc -> ConnectScreen.startConnecting(new TitleScreen(), mc, ServerAddress.parseString(address),
+				new ServerData("AbsoluteCinema test", address, ServerData.Type.OTHER), false, null));
+		try {
+			step("handshake, clock, relay, FFmpeg");
+			context.waitFor(mc -> mc.player != null && AbsoluteCinemaClient.link().isConnected()
+					&& AbsoluteCinemaClient.link().clock().isReady() && AbsoluteCinemaClient.link().relay() != null
+					&& AbsoluteCinemaClient.link().decoder() != null, 120 * SECOND);
+			log("rtt " + AbsoluteCinemaClient.link().clock().rttNanos() / 1_000_000 + " ms, decoder "
+					+ AbsoluteCinemaClient.link().decoder());
+
+			step("build a wall and a screen on it");
+			command(context, "gamerule doDaylightCycle false");
+			command(context, "time set noon");
+			command(context, "fill -6 -60 -6 6 -52 -6 minecraft:smooth_stone");
+			command(context, "tp @s 0 -60 0 180 0");
+			context.waitTicks(SECOND);
+			command(context, "cinema screen remove e2e");
+			context.waitTicks(10);
+			command(context, "cinema screen create e2e 4 2.25");
+			ClientScreen screen = waitScreen(context, s -> "e2e".equals(s.info.name()), 10 * SECOND, "screen e2e");
+			context.takeScreenshot("cinema-1-created");
+
+			step("play " + VIDEO);
+			command(context, "cinema play e2e " + VIDEO);
+			context.waitFor(mc -> screen.media != null, 180 * SECOND);
+			log("media " + screen.media);
+			context.waitFor(mc -> screen.phase == Phase.PLAYING && screen.player() != null
+					&& screen.player().position() > 3_000_000_000L, 90 * SECOND);
+			context.takeScreenshot("cinema-2-playing");
+
+			step("in step with the server");
+			long worst = 0;
+			for (int i = 0; i < Integer.getInteger("cinema.test.samples", 5); i++) {
+				context.waitTicks(SECOND);
+				long drift = context.computeOnClient(mc -> drift(screen));
+				log("drift " + drift / 1_000_000 + " ms, download "
+						+ Math.round(screen.download().progress() * 100) + "%, rtt "
+						+ AbsoluteCinemaClient.link().clock().rttNanos() / 1_000_000 + " ms");
+				worst = Math.max(worst, Math.abs(drift));
+			}
+			if (worst > 400_000_000L) {
+				throw new AssertionError("drift " + worst / 1_000_000 + " ms");
+			}
+
+			step("pause and resume");
+			command(context, "cinema pause e2e");
+			context.waitFor(mc -> screen.phase == Phase.PAUSED, 10 * SECOND);
+			long paused = context.computeOnClient(mc -> screen.player().position());
+			context.waitTicks(2 * SECOND);
+			long later = context.computeOnClient(mc -> screen.player().position());
+			log("paused at " + paused / 1_000_000 + " ms, 2 s later " + later / 1_000_000 + " ms");
+			if (Math.abs(later - paused) > 200_000_000L) {
+				throw new AssertionError("still moving while paused");
+			}
+			command(context, "cinema resume e2e");
+			context.waitFor(mc -> screen.phase == Phase.PLAYING, 10 * SECOND);
+
+			step("seek to 0:12");
+			command(context, "cinema seek e2e 12");
+			context.waitFor(mc -> Math.abs(screen.player().position() - 12_500_000_000L) < 1_500_000_000L, 20 * SECOND);
+			context.waitTicks(2 * SECOND);
+			log("after seek drift " + context.computeOnClient(mc -> drift(screen)) / 1_000_000 + " ms");
+			context.takeScreenshot("cinema-3-seeked");
+
+			step("own screen with a link, from the menu message");
+			context.runOnClient(mc -> AbsoluteCinemaClient.link().send(Protocol.C_CREATE, out -> {
+				out.writeByte(Protocol.CREATE_OWN);
+				out.writeFloat(1.6F);
+				out.writeFloat(0.9F);
+				out.writeFloat(30F);
+				Wire.writeString(out, "");
+				out.writeUTF(VIDEO);
+			}));
+			ClientScreen own = waitScreen(context, s -> s.info.personal(), 10 * SECOND, "own screen");
+			context.waitFor(mc -> own.media != null && own.player() != null, 60 * SECOND);
+			context.waitTicks(3 * SECOND);
+			context.takeScreenshot("cinema-4-own");
+
+			step("remove both");
+			command(context, "cinema screen remove e2e");
+			context.runOnClient(mc -> AbsoluteCinemaClient.link().send(Protocol.C_CONTROL, out -> {
+				Wire.writeUuid(out, own.id());
+				out.writeByte(Protocol.ACTION_REMOVE);
+				out.writeLong(0);
+			}));
+			context.waitFor(mc -> ScreenRegistry.INSTANCE.get(screen.id()) == null
+					&& ScreenRegistry.INSTANCE.get(own.id()) == null, 10 * SECOND);
+			context.waitTicks(SECOND);
+			log("after removal: audio outputs " + MediaPlayer.activeOutputs() + ", ffmpeg " + ffmpegCount());
+		} finally {
+			context.runOnClient(mc -> mc.disconnectFromWorld(Component.empty()));
+			context.setScreen(TitleScreen::new);
+		}
+		step("nothing plays after leaving");
+		context.waitTicks(3 * SECOND);
+		int outputs = MediaPlayer.activeOutputs();
+		long processes = ffmpegCount();
+		log("after leaving: audio outputs " + outputs + ", ffmpeg " + processes);
+		if (outputs != 0 || processes != 0) {
+			throw new AssertionError("still playing after leaving: " + outputs + " outputs, " + processes + " ffmpeg");
+		}
+		step("done");
+	}
+
+	private static ClientScreen waitScreen(ClientGameTestContext context, Predicate<ClientScreen> which, int ticks,
+	                                       String what) {
+		context.waitFor(mc -> find(which) != null, ticks);
+		ClientScreen screen = find(which);
+		if (screen == null) {
+			throw new AssertionError("no " + what);
+		}
+		return screen;
+	}
+
+	private static ClientScreen find(Predicate<ClientScreen> which) {
+		for (ClientScreen screen : ScreenRegistry.INSTANCE.screens()) {
+			if (which.test(screen)) {
+				return screen;
+			}
+		}
+		return null;
+	}
+
+	private static long drift(ClientScreen screen) {
+		var clock = AbsoluteCinemaClient.link().clock();
+		return screen.timeline.positionAt(clock.toServer(System.nanoTime())) - screen.player().position();
+	}
+
+	private static long ffmpegCount() {
+		return ProcessHandle.current().descendants()
+				.filter(p -> p.info().command().map(c -> c.toLowerCase().contains("ffmpeg")).orElse(false))
+				.count();
+	}
+
+	private static void command(ClientGameTestContext context, String command) {
+		context.runOnClient(mc -> mc.getConnection().sendCommand(command));
+		context.waitTicks(4);
+	}
+
+	private static void step(String name) {
+		System.out.println("[cinema-e2e] ==== " + name);
+	}
+
+	private static void log(String line) {
+		System.out.println("[cinema-e2e] " + line);
+	}
 }

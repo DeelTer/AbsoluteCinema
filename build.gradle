@@ -141,5 +141,15 @@ tasks.register("buildAll") {
     dependsOn versionBuilds
 }
 if (project.hasProperty("paperAddress")) {
-    loom.runs.named("clientGameTest") { vmArg "-Dcinema.test.paper=${project.paperAddress}" }
+    loom.runs.named("clientGameTest") {
+        vmArg "-Dcinema.test.paper=${project.paperAddress}"
+        // offline-mode name the test server knows as an operator
+        programArgs "--username", "CinemaTester"
+        if (project.hasProperty("testVideo")) {
+            vmArg "-Dcinema.test.video=${project.testVideo}"
+        }
+        if (project.hasProperty("testSamples")) {
+            vmArg "-Dcinema.test.samples=${project.testSamples}"
+        }
+    }
 }

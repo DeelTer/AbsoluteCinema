@@ -179,6 +179,38 @@ public final class MediaLibrary {
 		return used + needed <= limitBytes;
 	}
 
+	/**
+	 * Removes imports not played for {@code days}. The admin's own files and media screens hold now stay.
+	 *
+	 * @return how many were removed
+	 */
+	public synchronized int removeOlderThan(int days, Set<String> pinned) {
+		if (days <= 0) {
+			return 0;
+		}
+		long cutoff = System.currentTimeMillis() - days * 86_400_000L;
+		int removed = 0;
+		List<Path> entries;
+		try (Stream<Path> files = Files.list(folder)) {
+			entries = files.filter(f -> f.getFileName().toString().endsWith(".json")).toList();
+		} catch (IOException e) {
+			return 0;
+		}
+		for (Path json : entries) {
+			String name = json.getFileName().toString();
+			String key = name.substring(0, name.length() - ".json".length());
+			MediaEntry entry = find(key);
+			if (pinned.contains(key) || entry != null && MediaSource.Kind.LOCAL.label().equals(entry.source())) {
+				continue;
+			}
+			if (modified(json).toMillis() < cutoff) {
+				remove(key);
+				removed++;
+			}
+		}
+		return removed;
+	}
+
 	/** @return bytes freed */
 	public synchronized long remove(String key) {
 		long freed = 0;

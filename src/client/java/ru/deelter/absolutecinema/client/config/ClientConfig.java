@@ -54,7 +54,13 @@ public final class ClientConfig {
 	/** Most the speed changes to catch up, in percent. 0 = only jump. */
 	public int syncMaxSpeedPercent = 5;
 	/** Disk space for downloaded media in megabytes. */
-	public int cacheMb = 4096;
+	public int cacheMb = 2048;
+	/** Minutes a played file stays on disk before it is deleted. */
+	public int cacheKeepMinutes = 10;
+	/** Empty the cache folder whenever the game starts. */
+	public boolean clearCacheOnStart = true;
+	/** Highest download speed in megabits per second. 0 = automatic: three times the video's own bitrate. */
+	public int downloadLimitMbps = 0;
 	/** Screens played at once, nearest first. Each costs a decoder and a texture. */
 	public int maxActive = 4;
 	/** Show screens other players put up. */
@@ -118,6 +124,8 @@ public final class ClientConfig {
 		playDistance = Math.clamp(playDistance, 8, 256);
 		readySeconds = Math.clamp(readySeconds, 1, 120);
 		cacheMb = Math.clamp(cacheMb, 256, 65536);
+		cacheKeepMinutes = Math.clamp(cacheKeepMinutes, 1, 10080);
+		downloadLimitMbps = Math.clamp(downloadLimitMbps, 0, 1000);
 		maxActive = Math.clamp(maxActive, 1, 16);
 		if (hiddenOwners == null) {
 			hiddenOwners = new java.util.HashSet<>();

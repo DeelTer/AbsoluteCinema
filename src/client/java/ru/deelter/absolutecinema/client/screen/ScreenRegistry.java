@@ -171,7 +171,9 @@ public final class ScreenRegistry {
 		screens.clear();
 		vanishing.clear();
 		resetNanos = System.nanoTime();
-		MediaCache.INSTANCE.forgetIdle();
+		MediaCache.INSTANCE.stopAll();
+		// whatever a screen lost track of: nothing may keep playing
+		MediaPlayer.stopEverything();
 	}
 
 	/** A player's screens were hidden or shown again: stop what must not play. */
@@ -260,12 +262,15 @@ public final class ScreenRegistry {
 			if (screen.download == null && distance <= config.playDistance * 2.0) {
 				// a live stream is not downloaded: the player reads the relay's playlist
 				screen.download = screen.media.live() ? MediaCache.INSTANCE.live(relay.resolve(screen.media.file()))
-						: MediaCache.INSTANCE.get(relay.resolve(screen.media.file()));
+						: MediaCache.INSTANCE.acquire(relay.resolve(screen.media.file()), screen.media.durationNanos());
 			}
 			if (screen.download != null && screen.download.error() != null && !screen.download.complete()
 					&& mc.level != null && mc.level.getGameTime() % 200 == 0) {
-				MediaCache.INSTANCE.retry(screen.download);
-				screen.download = MediaCache.INSTANCE.get(relay.resolve(screen.media.file()));
+				// a failed download: let go and start a fresh one
+				disposePlayer(screen);
+				MediaCache.INSTANCE.release(screen.download);
+				screen.download = MediaCache.INSTANCE.acquire(relay.resolve(screen.media.file()),
+						screen.media.durationNanos());
 			}
 			boolean wanted = config.playback && ffmpeg != null && serverNow >= 0 && screen.download != null
 					&& active.contains(screen);
@@ -375,6 +380,7 @@ public final class ScreenRegistry {
 
 	private void dispose(ClientScreen screen) {
 		disposePlayer(screen);
+		MediaCache.INSTANCE.release(screen.download);
 		screen.download = null;
 		screen.coverRequested = false;
 		ScreenTextures.releaseCover(screen);
