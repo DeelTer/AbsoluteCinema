@@ -37,7 +37,7 @@ class ImportIntegrationTest {
 
 		MediaLibrary library = new MediaLibrary(relay.resolve("media"), 2048L << 20);
 		ImportSettings settings = new ImportSettings(true, System.getProperty("cinema.proxy", ""), "", 360, 600,
-				256L << 20, "youtube", 1, 1, 480, 1200);
+				256L << 20, "youtube", 1, 1, 480, 1200, 30);
 		try (MediaImporter importer = new MediaImporter(LoggerFactory.getLogger("import"), tools, library, Set::of,
 				settings)) {
 			MediaSource source = MediaSource.parse(System.getProperty("cinema.url", "https://youtu.be/jNQXAC9IVRw"), true);

@@ -185,13 +185,17 @@ public final class MediaImporter implements AutoCloseable {
 					throw new IOException("the link is not a video or audio file");
 				}
 				audioOnly = !probe.video();
+				// a picture: no sound and no length to speak of
+				boolean still = probe.video() && !probe.audio() && probe.durationNanos() < 1_000_000_000L;
 				media = work.resolve(audioOnly ? "out.m4a" : "out.mp4");
-				if (audioOnly) {
+				if (still) {
+					ffmpeg.stillVideo(raw, media, settings.maxHeight(), settings.imageSeconds());
+				} else if (audioOnly) {
 					ffmpeg.transcodeAudio(raw, media, settings.maxDurationSeconds());
 				} else {
 					ffmpeg.transcodeVideo(raw, media, settings.maxHeight(), settings.maxDurationSeconds());
 				}
-				picture = probe.attachedPicture() ? raw : null;
+				picture = probe.attachedPicture() || still ? raw : null;
 				String path = URI.create(source.target()).getPath();
 				title = path == null || path.isBlank() ? source.target() : path.substring(path.lastIndexOf('/') + 1);
 				artist = URI.create(source.target()).getHost();

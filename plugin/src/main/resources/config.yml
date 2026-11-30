@@ -81,6 +81,9 @@ sources:
   # Highest video bitrate in kbit/s. Each player downloads this times what they watch: 1200 is about 9 MB a
   # minute. Videos with no stream under the cap use the smallest one there is. 0 = no cap
   max-video-kbps: 1200
+  # A link to a picture (PNG, JPEG, WebP) shows it for this many seconds, then the queue moves on.
+  # Loop the screen to keep it up
+  image-seconds: 30
   # Longest media to download, in minutes
   max-duration-minutes: 240
   # Largest file to download, in megabytes

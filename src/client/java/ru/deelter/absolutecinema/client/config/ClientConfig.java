@@ -36,7 +36,7 @@ public final class ClientConfig {
 	/** Screens farther than this are not played (their sound would be silent anyway). */
 	public int playDistance = 64;
 	/** How near a screen must be before its media starts downloading, blocks. */
-	public int preloadDistance = 24;
+	public int preloadDistance = 32;
 	/** Volume of single screens, percent by screen id; a friend's loud screen can be turned down alone. */
 	public java.util.Map<String, Integer> screenVolumes = new java.util.HashMap<>();
 	/** Sound comes from the screen's place instead of from everywhere. */
@@ -45,7 +45,7 @@ public final class ClientConfig {
 	/** The bar with time and viewers' heads lies under each screen in the world; off: above the hotbar. */
 	public boolean timelineInWorld = true;
 	/** Layout of this file; older ones are brought up to date on load. */
-	public int version = 2;
+	public int version = 3;
 	// files without "version" are from 1.0.0 and get migrated on load
 	/** Detailed logs of downloads, FFmpeg and sync in latest.log, tagged [cinema-debug]. */
 	public boolean debug = false;
@@ -125,6 +125,11 @@ public final class ClientConfig {
 						// 1.0.0 showed the bar whenever near; now only while looking at the screen
 						config.timeline = TimelineMode.LOOKING;
 						config.version = 2;
+					}
+					if (config.version < 3) {
+						// 1.2.0 started loading at 24 blocks, a bit late for big screens
+						config.preloadDistance = Math.max(config.preloadDistance, 32);
+						config.version = 3;
 					}
 					config.clamp();
 					return config;

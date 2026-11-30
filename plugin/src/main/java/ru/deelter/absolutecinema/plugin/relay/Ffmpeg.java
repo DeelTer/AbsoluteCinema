@@ -80,6 +80,22 @@ final class Ffmpeg {
 		check(Processes.run(command, 3600, null), "transcode");
 	}
 
+	/**
+	 * A picture (PNG, JPEG, WebP, a one-frame GIF) as a still video of {@code seconds}: it then queues, loops, syncs
+	 * and mirrors like any video. Two frames a second and a keyframe each second keep it tiny and quick to seek; a
+	 * silent track keeps players that follow the audio clock happy.
+	 */
+	void stillVideo(Path in, Path out, int maxHeight, int seconds) throws IOException {
+		List<String> command = base();
+		command.addAll(List.of("-loop", "1", "-framerate", "2", "-i", in.toString(),
+				"-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo",
+				"-t", Integer.toString(seconds), "-map", "0:v:0", "-map", "1:a:0",
+				"-vf", "scale=-2:'min(" + maxHeight + ",ih)':flags=bicubic,pad=ceil(iw/2)*2:ceil(ih/2)*2,format=yuv420p",
+				"-c:v", "libx264", "-preset", "veryfast", "-tune", "stillimage", "-crf", "20", "-r", "2", "-g", "2",
+				"-c:a", "aac", "-b:a", "32k", "-movflags", "+faststart", "-y", out.toString()));
+		check(Processes.run(command, 600, null), "picture");
+	}
+
 	void transcodeAudio(Path in, Path out, long maxSeconds) throws IOException {
 		List<String> command = base();
 		command.addAll(List.of("-i", in.toString(), "-t", Long.toString(maxSeconds), "-map", "0:a:0", "-vn",
