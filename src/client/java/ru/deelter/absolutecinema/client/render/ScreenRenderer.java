@@ -133,6 +133,60 @@ public final class ScreenRenderer {
 		pose.translate(0F, 0F, curveDepth(screen));
 		statusLine(screen, output, pose, font, w, h);
 		pose.popPose();
+		pauseSign(own, screen, output, pose, w, h);
+	}
+
+	/**
+	 * A play sign floating in front of a paused screen: a thick 3D triangle that pops in, sways a little and
+	 * shrinks away when playback goes on. Drawn per screen, so a mirror gets its own.
+	 */
+	private static void pauseSign(ClientScreen own, ClientScreen shown, SubmitNodeCollector output, PoseStack pose,
+	                              float w, float h) {
+		long now = System.nanoTime();
+		float dt = own.pauseFrameAt == 0 ? 0F : Math.min(0.1F, (now - own.pauseFrameAt) / 1e9F);
+		own.pauseFrameAt = now;
+		boolean paused = shown.media != null && shown.phase == Phase.PAUSED && !shown.media.audioOnly();
+		own.pauseShown = Math.clamp(own.pauseShown + (paused ? dt * 4F : -dt * 6F), 0F, 1F);
+		if (own.pauseShown <= 0F) {
+			return;
+		}
+		float t = own.pauseShown;
+		// overshoot on the way in, plain shrink on the way out
+		float c = 1.70158F;
+		float pop = paused ? 1F + (c + 1F) * (float) Math.pow(t - 1F, 3) + c * (float) Math.pow(t - 1F, 2) : t;
+		float size = Math.min(w, h) * 0.45F * pop;
+		double seconds = now / 1e9;
+		float depth = size * 0.22F;
+		pose.pushPose();
+		pose.translate(0F, (float) Math.sin(seconds * 2.0) * size * 0.04F, curveDepth(own) + size * 0.6F);
+		pose.mulPose(new org.joml.Quaternionf().rotationY((float) Math.sin(seconds * 1.3) * 0.35F));
+		int alpha = Math.round(t * 255F) << 24;
+		// the sides: layers from back to front, darker behind, so it reads as a solid piece
+		int layers = 8;
+		for (int i = 0; i <= layers; i++) {
+			float z = -depth + depth * i / layers;
+			int color = i == layers ? alpha | 0xFFFFFF : alpha | (i == 0 ? 0x8A6E00 : 0xB89200);
+			triangle(output, pose, size, z, color);
+		}
+		pose.popPose();
+	}
+
+	/** A triangle pointing right, centered on the origin, seen from both sides. */
+	private static void triangle(SubmitNodeCollector output, PoseStack pose, float size, float z, int argb) {
+		float left = -size * 0.38F;
+		float right = size * 0.5F;
+		float half = size * 0.5F;
+		output.submitCustomGeometry(pose, seeThrough ? RenderTypes.textSeeThrough(white) : RenderTypes.text(white),
+				(matrix, consumer) -> {
+					vertex(consumer, matrix, left, -half, z, 0, 1, argb);
+					vertex(consumer, matrix, right, 0, z, 1, 0.5F, argb);
+					vertex(consumer, matrix, right, 0, z, 1, 0.5F, argb);
+					vertex(consumer, matrix, left, half, z, 0, 0, argb);
+					vertex(consumer, matrix, left, half, z, 0, 0, argb);
+					vertex(consumer, matrix, right, 0, z, 1, 0.5F, argb);
+					vertex(consumer, matrix, right, 0, z, 1, 0.5F, argb);
+					vertex(consumer, matrix, left, -half, z, 0, 1, argb);
+				});
 	}
 
 	private static void musicCard(ClientScreen screen, SubmitNodeCollector output, PoseStack pose, Font font,

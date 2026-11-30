@@ -32,6 +32,9 @@ public final class ClientScreen {
 	public long viewersAt;
 	/** Last frame the heads were drawn, for easing. */
 	public long headFrameAt;
+	/** The pause sign: 0 gone, 1 fully shown, eased between; and when it was last drawn. */
+	public float pauseShown;
+	public long pauseFrameAt;
 	/** Where each head is drawn now, eased towards where it should be. */
 	public final java.util.Map<UUID, Float> headShown = new java.util.HashMap<>();
 
