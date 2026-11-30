@@ -45,7 +45,9 @@ public final class DanceFloor {
 		}
 		waves.removeIf(wave -> now - wave.startNanos() > WAVE_NANOS);
 		flash(graphics, now);
-		if ((level < 0.03F || colors == null) && waves.isEmpty()) {
+		boolean dance = ru.deelter.absolutecinema.client.config.ClientConfig.get().audioGlow
+				== ru.deelter.absolutecinema.client.config.ClientConfig.AudioGlow.DANCE;
+		if (!dance || colors == null && waves.isEmpty()) {
 			return;
 		}
 		int width = graphics.guiWidth();
@@ -62,7 +64,8 @@ public final class DanceFloor {
 				swell = Math.max(swell, (1F - age) * (1F - age) * wave.strength());
 			}
 		}
-		float strength = Math.min(1F, (colors != null ? level : 0F) * 0.7F + swell * 0.6F);
+		// steady while a screen is heard, like the glow around it; a small jump on each beat
+		float strength = Math.min(1F, (colors != null ? 0.55F : 0F) + swell * 0.3F);
 		if (strength < 0.02F) {
 			return;
 		}
@@ -122,7 +125,7 @@ public final class DanceFloor {
 		float ex = Math.min(x, 1F - x) * 1.6F;
 		float ey = Math.min(y, 1F - y);
 		float edge = (float) Math.sqrt(1F / (1F / Math.max(ex * ex, 1e-6F) + 1F / Math.max(ey * ey, 1e-6F)));
-		float reach = 0.16F + 0.12F * swell;
+		float reach = 0.16F + 0.05F * swell;
 		float glow = 1F - smooth(edge / reach);
 		// a slow ripple along the edges, so the light lives
 		double t = now / 1e9;

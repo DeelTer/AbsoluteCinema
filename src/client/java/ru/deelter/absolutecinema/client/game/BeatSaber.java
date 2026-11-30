@@ -39,23 +39,23 @@ public final class BeatSaber {
 		final Vec3 from;
 		final Vec3 to;
 		final float yaw;
-		final long born;
+		final long hitTime;
 		/** Chosen so it reaches you on a beat. */
 		final long flight;
 		boolean done;
 		boolean hinted;
 
-		Note(Kind kind, Vec3 from, Vec3 to, float yaw, long born, long flight) {
+		Note(Kind kind, Vec3 from, Vec3 to, float yaw, long hitTime, long flight) {
 			this.kind = kind;
 			this.from = from;
 			this.to = to;
 			this.yaw = yaw;
-			this.born = born;
+			this.hitTime = hitTime;
 			this.flight = flight;
 		}
 
 		double progress(long now) {
-			return (now - born) / (double) flight;
+			return 1.0 + (now - hitTime) / (double) flight;
 		}
 
 		Vec3 position(long now) {
@@ -64,17 +64,21 @@ public final class BeatSaber {
 	}
 
 	/** Far enough to see them come, slow enough to read them. */
-	private static final double SPAWN_DISTANCE = 16;
-	/** A block is launched when its beat is this far ahead at most, and at least the shorter. */
-	private static final long FLIGHT_NANOS = 2_300_000_000L;
-	private static final long MIN_FLIGHT = 1_300_000_000L;
-	/** No more than this many in the air, and at least this long between two: a game, not a flood. */
-	private static final int MAX_NOTES = 8;
-	private static final long MIN_GAP = 250_000_000L;
+	private static final double SPAWN_DISTANCE = 13;
+	/** Timing in media nanoseconds. */
+	/**
+	 * How long a block is in view before its beat. Constant speed (about 8 blocks a second over 13 blocks):
+	 * rhythm games keep the approach steady because the eye reads the rhythm from even motion; speeding up or
+	 * slowing down is a difficulty modifier there, not the default.
+	 */
+	private static final long FLIGHT_NANOS = 1_600_000_000L;
+	/** The block's arrival: it pops into its lane, growing and spinning in, before the steady approach. */
+	private static final long JUMP_IN_NANOS = 250_000_000L;
+	private static final long MIN_FLIGHT = 350_000_000L;
+	public static final int MAX_NOTES = 7;
+	private static final long MIN_GAP = 240_000_000L;
+	private static final long HIT_WINDOW = 100_000_000L;
 	private static final long OBSTACLE_GAP = 4_000_000_000L;
-	/** A red block can be hit while this close (blocks along its path). */
-	private static final double HIT_FROM = 3.4;
-	private static final double HIT_TO = 0.6;
 
 	private static final Identifier RED = Identifier.withDefaultNamespace("textures/block/red_concrete.png");
 	private static final Identifier OAK = Identifier.withDefaultNamespace("textures/block/oak_planks.png");
@@ -84,7 +88,8 @@ public final class BeatSaber {
 	/** The lane's direction: kept while you turn to hit, changed only when you face elsewhere for a while. */
 	private static float laneYaw = Float.NaN;
 	private static long facingAwaySince;
-	private static long lastSpawn;
+	private static long lastScheduledBeat;
+	private static int lastLane = -1;
 
 	private static long lastObstacle;
 	private static int score;
@@ -110,8 +115,7 @@ public final class BeatSaber {
 	/** @return whether it is on now */
 	public static boolean toggle() {
 		on = !on;
-		notes.clear();
-		scheduled.clear();
+		resetNotes(null, null);
 		laneYaw = Float.NaN;
 		score = 0;
 		combo = 0;
@@ -122,17 +126,25 @@ public final class BeatSaber {
 	/** The nearest screen you hear this frame: its player knows the beats to come. */
 	private static ru.deelter.absolutecinema.client.media.MediaPlayer heardPlayer;
 	private static double heardDistance = Double.MAX_VALUE;
-	/** Beats already given a block, by media position, for the player they came from. */
-	private static final java.util.Set<Long> scheduled = new java.util.HashSet<>();
-	private static Object scheduledFor;
+	private static ru.deelter.absolutecinema.client.media.MediaPlayer activePlayer;
+	private static Object activeAudio;
+
+	private static void resetNotes(ru.deelter.absolutecinema.client.media.MediaPlayer player, Object audio) {
+		activePlayer = player;
+		activeAudio = audio;
+		notes.clear();
+		lastScheduledBeat = Long.MIN_VALUE / 2;
+		lastObstacle = Long.MIN_VALUE / 2;
+		lastLane = -1;
+	}
 
 	public static void offerPlayer(ru.deelter.absolutecinema.client.media.MediaPlayer player, double distance,
 	                               float level) {
-		if (player != null && distance < heardDistance) {
+		if (player != null && player.rhythmSource() != null && distance < heardDistance) {
 			heardPlayer = player;
 			heardDistance = distance;
+			heardCalm = level;
 		}
-		heardCalm = Math.min(heardCalm, level);
 	}
 
 	/** Left click while playing: a swing at the nearest red block in reach. */
@@ -142,14 +154,17 @@ public final class BeatSaber {
 			return;
 		}
 		swingArm(mc);
-		long now = System.nanoTime();
+		if (activePlayer == null || activeAudio != activePlayer.rhythmSource() || activePlayer.rhythmPaused()) {
+			return;
+		}
+		long now = activePlayer.position();
 		Note best = null;
-		double bestLeft = Double.MAX_VALUE;
+		long bestError = HIT_WINDOW + 1;
 		for (Note note : notes) {
-			double left = (1 - note.progress(now)) * SPAWN_DISTANCE;
-			if (!note.done && note.kind == Kind.HIT && left <= HIT_FROM && left >= HIT_TO - 0.4 && left < bestLeft) {
+			long error = Math.abs(now - note.hitTime);
+			if (!note.done && note.kind == Kind.HIT && error < bestError) {
 				best = note;
-				bestLeft = left;
+				bestError = error;
 			}
 		}
 		if (best == null) {
@@ -158,8 +173,8 @@ public final class BeatSaber {
 		best.done = true;
 		combo++;
 		BeatSaber.best = Math.max(BeatSaber.best, combo);
-		// closer to you when hit, a cleaner cut: more points
-		int points = (int) Math.round(100 * (1 + Math.min(combo, 16) / 8.0) * (1.4 - bestLeft / HIT_FROM * 0.6));
+		// Earlier and later cuts earn the same points for the same timing error.
+		int points = (int) Math.round(100 * (1 + Math.min(combo, 16) / 8.0) * (1.4 - bestError / (double) HIT_WINDOW * 0.6));
 		score += points;
 		Vec3 at = best.position(now);
 		for (int i = 0; i < 14; i++) {
@@ -215,29 +230,34 @@ public final class BeatSaber {
 		if (!on || mc.player == null || mc.level == null) {
 			return;
 		}
-		long now = System.nanoTime();
-		if (player != null) {
-			if (scheduledFor != player) {
-				// another screen or a restarted player: its beats are new
-				scheduledFor = player;
-				scheduled.clear();
-			}
-			long position = player.position();
+		Object source = player == null ? null : player.rhythmSource();
+		if (activePlayer != player || activeAudio != source) {
+			resetNotes(player, source);
+		}
+		if (source == null) {
+			return;
+		}
+
+		long now = player.position();
+		if (!player.rhythmPaused()) {
+			judge(mc, now);
+			long wallTime = System.nanoTime();
 			for (long beat : player.beatsAhead()) {
-				long lead = beat - position;
-				// launched so it reaches you on that very beat: far enough ahead to be read
-				if (lead >= MIN_FLIGHT && lead <= FLIGHT_NANOS && scheduled.add(beat)) {
-					spawn(mc, now, lead, calm);
+				long lead = beat - now;
+				if (lead > FLIGHT_NANOS || notes.size() >= MAX_NOTES) {
+					break;
+				}
+				if (lead >= MIN_FLIGHT && beat - lastScheduledBeat >= MIN_GAP) {
+					spawn(mc, wallTime, beat, calm);
+					lastScheduledBeat = beat;
 				}
 			}
-			if (scheduled.size() > 256) {
-				scheduled.clear();
-			}
+			hint(mc, now);
 		}
-		judge(mc, now);
-		hint(mc, now);
 		for (Note note : notes) {
-			draw(output, pose, camera, note, now);
+			if (!note.done) {
+				draw(output, pose, camera, note, Math.min(now, note.hitTime + HIT_WINDOW));
+			}
 		}
 	}
 
@@ -259,12 +279,8 @@ public final class BeatSaber {
 		return laneYaw;
 	}
 
-	private static void spawn(Minecraft mc, long now, long flight, float calm) {
-		float yaw = laneYaw(mc, now);
-		if (notes.size() >= MAX_NOTES || now - lastSpawn < MIN_GAP) {
-			return;
-		}
-		lastSpawn = now;
+	private static void spawn(Minecraft mc, long wallTime, long beat, float calm) {
+		float yaw = laneYaw(mc, wallTime);
 		ThreadLocalRandom random = ThreadLocalRandom.current();
 		Vec3 forward = Vec3.directionFromRotation(0F, yaw);
 		Vec3 right = new Vec3(-forward.z, 0, forward.x);
@@ -272,24 +288,33 @@ public final class BeatSaber {
 		Vec3 feet = mc.player.position();
 		Kind kind = Kind.HIT;
 		// obstacles only in calmer moments, and not too often
-		if (calm < 0.4F && now - lastObstacle > OBSTACLE_GAP && random.nextFloat() < 0.6F) {
+		if (calm < 0.4F && beat - lastObstacle > OBSTACLE_GAP && random.nextFloat() < 0.6F) {
 			kind = random.nextBoolean() ? Kind.DUCK : Kind.JUMP;
-			lastObstacle = now;
+			lastObstacle = beat;
+		}
+		int lane = random.nextInt(lastLane < 0 ? 3 : 2);
+		if (lastLane >= 0 && lane >= lastLane) {
+			lane++;
+		}
+		if (kind == Kind.HIT) {
+			lastLane = lane;
 		}
 		Vec3 target = switch (kind) {
-			case HIT -> eye.add(right.scale((random.nextInt(3) - 1) * 0.7)).add(0, -0.35, 0);
+			case HIT -> eye.add(forward.scale(2.8)).add(right.scale((lane - 1) * 0.65)).add(0, -0.35, 0);
 			case DUCK -> eye.add(0, -0.05, 0);
 			case JUMP -> feet.add(0, 0.2, 0);
 		};
 		Vec3 from = target.add(forward.scale(SPAWN_DISTANCE));
-		notes.add(new Note(kind, from, target, yaw, now, flight));
+		// the player's own latency correction: headphones and sound cards differ
+		long offset = ru.deelter.absolutecinema.client.config.ClientConfig.get().beatSaberOffsetMs * 1_000_000L;
+		notes.add(new Note(kind, from, target, yaw, beat + offset, FLIGHT_NANOS));
 	}
 
 	private static void judge(Minecraft mc, long now) {
 		for (Iterator<Note> it = notes.iterator(); it.hasNext(); ) {
 			Note note = it.next();
 			double progress = note.progress(now);
-			if (!note.done && progress >= 1.0) {
+			if (!note.done && now >= note.hitTime + (note.kind == Kind.HIT ? HIT_WINDOW + 1 : 0)) {
 				note.done = true;
 				switch (note.kind) {
 					case HIT -> fail();
@@ -310,7 +335,7 @@ public final class BeatSaber {
 				}
 			}
 			// a hit block is gone at once; the others fly on past you a little
-			if (note.done && (note.kind == Kind.HIT && progress < 1.0 || progress > 1.25)) {
+			if (note.done && (note.kind == Kind.HIT || progress > 1.25)) {
 				it.remove();
 			}
 		}
@@ -340,9 +365,15 @@ public final class BeatSaber {
 		pose.pushPose();
 		pose.translate(at.x - camera.x, at.y - camera.y, at.z - camera.z);
 		pose.mulPose(new Matrix4f().rotationY((float) Math.toRadians(-note.yaw)));
-		// a little spin on the red ones as they come
+		// jump in: grow from a point with a little overshoot, spinning faster at first
+		float in = (float) Math.clamp(note.progress(now) * note.flight / JUMP_IN_NANOS, 0.0, 1.0);
+		float c = 1.70158F;
+		float grow = in >= 1F ? 1F : 1F + (c + 1F) * (float) Math.pow(in - 1F, 3) + c * (float) Math.pow(in - 1F, 2);
+		float settle = (1F - in) * (1F - in);
+		pose.scale(grow, grow, grow);
 		if (note.kind == Kind.HIT) {
-			pose.mulPose(new Matrix4f().rotationZ((float) (note.progress(now) * Math.PI)));
+			// a steady spin as it comes, so it reads as a thing flying, not a sticker
+			pose.mulPose(new Matrix4f().rotationZ((float) (note.progress(now) * Math.PI + settle * Math.PI * 2)));
 			box(output, pose, RED, 0.25F, 0.25F, 0.25F);
 		} else {
 			box(output, pose, OAK, 1.6F, 0.12F, 0.25F);
@@ -353,8 +384,8 @@ public final class BeatSaber {
 	/** A textured box of half-sizes {@code hx, hy, hz} around the origin. */
 	private static void box(SubmitNodeCollector output, PoseStack pose, Identifier texture, float hx, float hy,
 	                        float hz) {
-		// seen through walls: a block coming from behind one must still be readable in time
-		output.submitCustomGeometry(pose, RenderTypes.textSeeThrough(texture), (matrix, consumer) -> {
+		// Opaque, depth-tested geometry keeps adjacent notes visually separate.
+		output.submitCustomGeometry(pose, RenderTypes.beaconBeam(texture, false), (matrix, consumer) -> {
 			face(consumer, matrix, -hx, -hy, hz, hx, -hy, hz, hx, hy, hz, -hx, hy, hz);
 			face(consumer, matrix, hx, -hy, -hz, -hx, -hy, -hz, -hx, hy, -hz, hx, hy, -hz);
 			face(consumer, matrix, -hx, -hy, -hz, -hx, -hy, hz, -hx, hy, hz, -hx, hy, -hz);

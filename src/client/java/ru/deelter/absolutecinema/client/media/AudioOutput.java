@@ -83,23 +83,56 @@ final class AudioOutput implements AutoCloseable {
 
 	/** Beats found while decoding, by the frame they start at; and the detector's state. */
 	private final java.util.ArrayDeque<Long> beatFrames = new java.util.ArrayDeque<>();
-	private float beatPeak = 0.05F;
-	private float beatLastNorm;
-	private float beatRiseAverage = 0.01F;
-	private long beatLastFrame = Long.MIN_VALUE / 2;
+	private static final int BEAT_WINDOW_FRAMES = SAMPLE_RATE / 100;
+	private static final long BEAT_GAP_FRAMES = SAMPLE_RATE * 24 / 100;
+	private final double[] bandEnergy = new double[3];
+	private final double[] previousBand = new double[3];
+	private final double[] averageRise = new double[3];
+	private double bass;
+	private double lowMid;
+	private int beatWindowFrames;
+	private long beatLastFrame = -BEAT_GAP_FRAMES;
 
-	/**
-	 * The same detector as the screen's bounce, run on each chunk as it is decoded: loudness against its recent
-	 * peak, a beat where it rises sharply above the usual rises, at most one per 0.28 s.
-	 */
-	private void detectBeat(float rms, long frame) {
-		float dt = (float) CHUNK_FRAMES / SAMPLE_RATE;
-		beatPeak = Math.max(Math.max(rms, beatPeak * (float) Math.exp(-dt * 0.25F)), 0.02F);
-		float norm = rms / beatPeak;
-		float rise = Math.max(0F, norm - beatLastNorm);
-		beatLastNorm = norm;
-		beatRiseAverage += (rise - beatRiseAverage) * Math.min(1F, dt * 1.2F);
-		if (rise > beatRiseAverage * 2.6F + 0.04F && frame - beatLastFrame > SAMPLE_RATE * 28 / 100) {
+	/** Three bands keep a kick or a hi-hat visible even when the rest of the mix is loud. */
+	private void analyzeBeats(byte[] pcm, int frames) {
+		for (int frame = 0; frame < frames; frame++) {
+			int offset = frame * channels * 2;
+			double sample = 0;
+			for (int channel = 0; channel < channels; channel++) {
+				int index = offset + channel * 2;
+				sample += (short) ((pcm[index] & 0xFF) | pcm[index + 1] << 8);
+			}
+			sample /= 32768.0 * channels;
+			bass += 0.022 * (sample - bass);
+			lowMid += 0.21 * (sample - lowMid);
+			double middle = lowMid - bass;
+			double treble = sample - lowMid;
+			bandEnergy[0] += bass * bass;
+			bandEnergy[1] += middle * middle;
+			bandEnergy[2] += treble * treble;
+
+			if (++beatWindowFrames == BEAT_WINDOW_FRAMES) {
+				detectBeat(framesQueued + frame + 1 - BEAT_WINDOW_FRAMES);
+				beatWindowFrames = 0;
+			}
+		}
+	}
+
+	private void detectBeat(long frame) {
+		boolean onset = false;
+		for (int band = 0; band < bandEnergy.length; band++) {
+			double level = Math.sqrt(bandEnergy[band] / BEAT_WINDOW_FRAMES);
+			double rise = Math.max(0, level - previousBand[band]);
+			// Treble alone needs a stronger attack, so quiet hi-hats and vocal texture don't flood the chart.
+			double threshold = band == 2
+					? Math.max(0.009, averageRise[band] * 4.0 + previousBand[band] * 0.25)
+					: Math.max(0.005, averageRise[band] * 3.2 + previousBand[band] * 0.18);
+			onset |= rise > threshold;
+			averageRise[band] += (rise - averageRise[band]) * 0.025;
+			previousBand[band] = level;
+			bandEnergy[band] = 0;
+		}
+		if (onset && frame - beatLastFrame >= BEAT_GAP_FRAMES) {
 			beatLastFrame = frame;
 			synchronized (beatFrames) {
 				beatFrames.addLast(frame);
@@ -128,7 +161,7 @@ final class AudioOutput implements AutoCloseable {
 			sum += (long) sample * sample;
 		}
 		double rms = Math.sqrt(sum / Math.max(1.0, samples / 2.0)) / 32768.0;
-		detectBeat((float) rms, framesQueued);
+		analyzeBeats(chunk, frames);
 		synchronized (levels) {
 			levelFrames[levelHead] = framesQueued;
 			levels[levelHead] = (float) rms;

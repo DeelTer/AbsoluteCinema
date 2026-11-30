@@ -121,7 +121,7 @@ public final class PaperGameTest implements FabricClientGameTest {
 			}
 			context.takeScreenshot("cinema-beatsaber");
 			context.runOnClient(mc -> ru.deelter.absolutecinema.client.game.BeatSaber.toggle());
-			if (most > 8) {
+			if (most > ru.deelter.absolutecinema.client.game.BeatSaber.MAX_NOTES) {
 				throw new AssertionError("beat saber spams: " + most + " blocks at once");
 			}
 

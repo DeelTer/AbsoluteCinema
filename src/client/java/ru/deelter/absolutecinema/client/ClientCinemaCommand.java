@@ -27,7 +27,15 @@ final class ClientCinemaCommand {
 					c.getSource().sendFeedback(Component.translatable(on
 							? "absolutecinema.beatsaber.on" : "absolutecinema.beatsaber.off"));
 					return 1;
-				}))
+				}).then(ClientCommands.literal("offset").then(ClientCommands.argument("ms",
+						com.mojang.brigadier.arguments.IntegerArgumentType.integer(-500, 500)).executes(c -> {
+					var config = ru.deelter.absolutecinema.client.config.ClientConfig.get();
+					config.beatSaberOffsetMs = com.mojang.brigadier.arguments.IntegerArgumentType.getInteger(c, "ms");
+					config.save();
+					c.getSource().sendFeedback(Component.translatable("absolutecinema.beatsaber.offset",
+							config.beatSaberOffsetMs));
+					return 1;
+				}))))
 				.then(ClientCommands.literal("reconnect").executes(c -> {
 					link.reconnect();
 					c.getSource().sendFeedback(Component.translatable("absolutecinema.command.reconnect"));

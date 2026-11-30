@@ -43,6 +43,8 @@ public final class ClientConfig {
 	public AudioGlow audioGlow = AudioGlow.GLOW;
 	/** The view narrows a little on the beat of a screen you hear. Off by default: it can make people dizzy. */
 	public boolean beatZoom = false;
+	/** Beat Saber latency correction, ms: positive if blocks arrive before you hear the beat. */
+	public int beatSaberOffsetMs = 0;
 
 	public enum AudioGlow {
 		OFF, GLOW, PULSE, DANCE;
@@ -164,6 +166,7 @@ public final class ClientConfig {
 		playDistance = Math.clamp(playDistance, 8, 256);
 		preloadDistance = Math.clamp(preloadDistance, 8, 256);
 		immersion = Math.clamp(immersion, 0, 100);
+		beatSaberOffsetMs = Math.clamp(beatSaberOffsetMs, -500, 500);
 		if (audioGlow == null) {
 			audioGlow = AudioGlow.GLOW;
 		}

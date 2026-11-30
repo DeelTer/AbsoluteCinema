@@ -1,4 +1,5 @@
 {
+  "absolutecinema.beatsaber.offset": "Beat Saber offset: %s ms (blocks later if positive)",
   "absolutecinema.beatsaber.duck": "⬇ Sneak! (Shift)",
   "absolutecinema.beatsaber.jump": "⬆ Jump!",
   "absolutecinema.menu.skip_tip": "Start the next video in the queue",

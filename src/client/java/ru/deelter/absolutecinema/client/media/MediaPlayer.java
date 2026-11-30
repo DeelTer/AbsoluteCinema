@@ -79,6 +79,15 @@ public final class MediaPlayer implements AutoCloseable {
 		return audio == null || paused ? 0F : audio.level();
 	}
 
+	/** Changes when decoding restarts, including on seek or loop. */
+	public Object rhythmSource() {
+		return audio != null && audio.usable() && !audio.ended() ? audio : null;
+	}
+
+	public boolean rhythmPaused() {
+		return paused;
+	}
+
 	/** Media positions of the beats still to come, known a couple of seconds ahead; none while paused. */
 	public long[] beatsAhead() {
 		return audio == null || paused ? new long[0] : audio.beatsAhead();
