@@ -65,6 +65,20 @@ public final class PaperGameTest implements FabricClientGameTest {
 					&& screen.player().position() > 3_000_000_000L, 90 * SECOND);
 			context.takeScreenshot("cinema-2-playing");
 
+			step("immersion darkens the world");
+			java.nio.file.Path normal = context.takeScreenshot("cinema-immersion-0");
+			context.runOnClient(mc -> ru.deelter.absolutecinema.client.config.ClientConfig.get().immersion = 100);
+			context.waitTicks(2 * SECOND);
+			java.nio.file.Path immersed = context.takeScreenshot("cinema-immersion-100");
+			context.runOnClient(mc -> ru.deelter.absolutecinema.client.config.ClientConfig.get().immersion = 0);
+			double before = brightness(normal);
+			double after = brightness(immersed);
+			log("world brightness " + Math.round(before) + " -> " + Math.round(after) + " at 100 % immersion");
+			if (after > before * 0.8) {
+				throw new AssertionError("immersion did not darken the world: " + before + " -> " + after);
+			}
+			context.waitTicks(2 * SECOND);
+
 			step("in step with the server");
 			long worst = 0;
 			for (int i = 0; i < Integer.getInteger("cinema.test.samples", 5); i++) {
@@ -254,6 +268,29 @@ public final class PaperGameTest implements FabricClientGameTest {
 			out.writeInt(index);
 			out.writeInt(to);
 		}));
+	}
+
+	/** Mean brightness of the left and right fifths of a screenshot: the world beside the screen, not the picture. */
+	private static double brightness(java.nio.file.Path file) {
+		try {
+			java.awt.image.BufferedImage image = javax.imageio.ImageIO.read(file.toFile());
+			long sum = 0;
+			long count = 0;
+			int band = image.getWidth() / 5;
+			for (int y = 0; y < image.getHeight(); y += 4) {
+				for (int x = 0; x < image.getWidth(); x += 4) {
+					if (x > band && x < image.getWidth() - band) {
+						continue;
+					}
+					int rgb = image.getRGB(x, y);
+					sum += ((rgb >> 16) & 0xFF) + ((rgb >> 8) & 0xFF) + (rgb & 0xFF);
+					count += 3;
+				}
+			}
+			return (double) sum / Math.max(1, count);
+		} catch (java.io.IOException e) {
+			throw new java.io.UncheckedIOException(e);
+		}
 	}
 
 	private static long drift(ClientScreen screen) {
