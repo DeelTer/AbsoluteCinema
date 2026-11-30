@@ -47,6 +47,10 @@ public final class ClientConfig {
 	public boolean debug = false;
 	/** Where FFmpeg comes from: "auto" (its own site, the server if that fails), "direct" or "server". */
 	public String ffmpegSource = "auto";
+	/** Use an FFmpeg already on this computer (on PATH) instead of downloading one. */
+	public boolean useSystemFfmpeg = true;
+	/** A particular FFmpeg to use, overrides the search; empty for none. */
+	public String ffmpegPath = "";
 	/** Draw a screen through the blocks it partly stands in. Off: blocks hide it like anything else. */
 	public boolean seeThroughBlocks = false;
 	/** Names over screens with nothing on them. */

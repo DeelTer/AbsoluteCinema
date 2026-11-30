@@ -126,6 +126,11 @@ public final class CinemaPlugin extends JavaPlugin {
 	}
 
 	private void startRelay() {
+		startRelay(1);
+	}
+
+	/** Starts the relay; a port still held by the last run often frees up a few seconds later, so try again. */
+	private void startRelay(int attempt) {
 		if (!getConfig().getBoolean("relay.enabled", true)) {
 			getSLF4JLogger().warn("relay.enabled is false: players can't get media or FFmpeg from this server");
 			return;
@@ -138,9 +143,28 @@ public final class CinemaPlugin extends JavaPlugin {
 					getConfig().getInt("relay.per-ip-connections", 4),
 					getConfig().getInt("relay.max-mbps-per-connection", 40));
 			getSLF4JLogger().info("Media relay listens on port {}", relay.port());
+			if (attempt > 1) {
+				for (var player : getServer().getOnlinePlayers()) {
+					if (clients.hasMod(player)) {
+						clients.advertiseRelay(player);
+					}
+				}
+			}
 		} catch (Exception e) {
-			getSLF4JLogger().error("Cannot start the media relay on port {}: {}. Is the port free?",
-					getConfig().getInt("relay.port", 8765), e.getMessage());
+			relay = null;
+			int port = getConfig().getInt("relay.port", 8765);
+			if (attempt < 6 && isEnabled()) {
+				getSLF4JLogger().warn("Cannot start the media relay on port {}: {}. Trying again in 10 seconds ({}/5)",
+						port, e.getMessage(), attempt);
+				getServer().getScheduler().runTaskLater(this, () -> {
+					if (relay == null) {
+						startRelay(attempt + 1);
+					}
+				}, 200L);
+			} else {
+				getSLF4JLogger().error("Cannot start the media relay on port {}: {}. Is the port free? "
+						+ "/cinema reload tries again", port, e.getMessage());
+			}
 		}
 	}
 

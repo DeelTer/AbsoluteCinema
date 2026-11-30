@@ -22,6 +22,11 @@ final class ClientCinemaCommand {
 		return ClientCommands.literal("cinemaclient")
 				.executes(c -> status(c.getSource(), link))
 				.then(ClientCommands.literal("status").executes(c -> status(c.getSource(), link)))
+				.then(ClientCommands.literal("reconnect").executes(c -> {
+					link.reconnect();
+					c.getSource().sendFeedback(Component.translatable("absolutecinema.command.reconnect"));
+					return 1;
+				}))
 				.then(ClientCommands.literal("decoder").executes(c -> {
 					c.getSource().sendFeedback(Component.translatable("absolutecinema.decoder.loading"));
 					link.prepareDecoder().whenComplete((path, error) -> c.getSource().getClient().execute(() ->

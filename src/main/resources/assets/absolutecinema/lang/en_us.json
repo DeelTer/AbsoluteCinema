@@ -1,4 +1,5 @@
 {
+  "absolutecinema.command.reconnect": "Reconnecting: FFmpeg and every video start over",
   "key.absolutecinema.grab": "Grab your window",
   "key.category.absolutecinema.main": "AbsoluteCinema",
   "absolutecinema.yes": "yes",

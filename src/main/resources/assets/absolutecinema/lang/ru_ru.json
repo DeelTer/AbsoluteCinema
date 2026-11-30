@@ -1,4 +1,5 @@
 {
+  "absolutecinema.command.reconnect": "Переподключение: FFmpeg и все видео загружаются заново",
   "key.absolutecinema.grab": "Взять своё окно",
   "key.category.absolutecinema.main": "AbsoluteCinema",
   "absolutecinema.yes": "да",

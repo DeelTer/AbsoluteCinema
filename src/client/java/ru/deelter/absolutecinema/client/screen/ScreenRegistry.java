@@ -176,6 +176,15 @@ public final class ScreenRegistry {
 		MediaPlayer.stopEverything();
 	}
 
+	/** Drops every download and player; screens pick their media up again on the next tick. */
+	public void restartMedia() {
+		for (ClientScreen screen : screens.values()) {
+			dispose(screen);
+		}
+		MediaCache.INSTANCE.stopAll();
+		MediaPlayer.stopEverything();
+	}
+
 	/** A player's screens were hidden or shown again: stop what must not play. */
 	public void refreshHidden() {
 		ClientConfig config = ClientConfig.get();

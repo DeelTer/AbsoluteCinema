@@ -196,6 +196,13 @@ public final class ServerLink {
 		if (decoder != null) {
 			return CompletableFuture.completedFuture(decoder);
 		}
+		Path local = SystemFfmpeg.find();
+		if (local != null) {
+			decoder = local;
+			decoderError = null;
+			AbsoluteCinema.LOGGER.info("Using FFmpeg from this computer: {}", local);
+			return CompletableFuture.completedFuture(local);
+		}
 		if (endpoint == null) {
 			return CompletableFuture.failedFuture(new IOException("the server has no media relay"));
 		}
@@ -228,6 +235,16 @@ public final class ServerLink {
 			}
 		});
 		return installing;
+	}
+
+	/** Starts over: FFmpeg again if it is missing, every download and player afresh. */
+	public synchronized void reconnect() {
+		if (decoder == null) {
+			installing = null;
+			decoderError = null;
+		}
+		ScreenRegistry.INSTANCE.restartMedia();
+		prepareDecoder();
 	}
 
 	public void send(byte kind, Writer writer) {
