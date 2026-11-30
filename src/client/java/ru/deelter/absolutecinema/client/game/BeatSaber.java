@@ -41,6 +41,7 @@ public final class BeatSaber {
 		final float yaw;
 		final long born;
 		boolean done;
+		boolean hinted;
 
 		Note(Kind kind, Vec3 from, Vec3 to, float yaw, long born) {
 			this.kind = kind;
@@ -206,6 +207,7 @@ public final class BeatSaber {
 			spawn(mc, now, calm);
 		}
 		judge(mc, now);
+		hint(mc, now);
 		for (Note note : notes) {
 			draw(output, pose, camera, note, now);
 		}
@@ -265,6 +267,18 @@ public final class BeatSaber {
 			if (note.done && (note.kind == Kind.HIT && progress < 1.0 || progress > 1.25)) {
 				it.remove();
 			}
+		}
+	}
+
+	/** "Sneak!" or "Jump!" over the hotbar when a bar is about a second away, once per bar. */
+	private static void hint(Minecraft mc, long now) {
+		for (Note note : notes) {
+			if (note.kind == Kind.HIT || note.hinted || note.done || note.progress(now) < 0.45) {
+				continue;
+			}
+			note.hinted = true;
+			mc.gui.hud.setOverlayMessage(Component.translatable(note.kind == Kind.DUCK
+					? "absolutecinema.beatsaber.duck" : "absolutecinema.beatsaber.jump"), true);
 		}
 	}
 
