@@ -235,7 +235,8 @@ public final class ScreenRenderer {
 		// a screen you hear and look at may zoom the view on its beat
 		var player = Minecraft.getInstance().player;
 		if (player != null && own.center().distanceTo(player.getEyePosition()) <= own.info.hearRadius()) {
-			ru.deelter.absolutecinema.client.game.BeatSaber.offerBeat(own.beat, own.lastBeatAt, own.glowLevel);
+			ru.deelter.absolutecinema.client.game.BeatSaber.offerPlayer(shown.player(),
+					own.center().distanceTo(player.getEyePosition()), own.glowLevel);
 		}
 		if (player != null) {
 			net.minecraft.world.phys.Vec3 eye = player.getEyePosition();

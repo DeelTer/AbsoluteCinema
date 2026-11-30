@@ -79,6 +79,11 @@ public final class MediaPlayer implements AutoCloseable {
 		return audio == null || paused ? 0F : audio.level();
 	}
 
+	/** Media positions of the beats still to come, known a couple of seconds ahead; none while paused. */
+	public long[] beatsAhead() {
+		return audio == null || paused ? new long[0] : audio.beatsAhead();
+	}
+
 	public boolean audioOnly() {
 		return audioOnly;
 	}

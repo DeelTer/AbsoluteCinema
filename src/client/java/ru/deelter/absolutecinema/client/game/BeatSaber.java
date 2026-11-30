@@ -65,10 +65,12 @@ public final class BeatSaber {
 
 	/** Far enough to see them come, slow enough to read them. */
 	private static final double SPAWN_DISTANCE = 16;
-	private static final long FLIGHT_NANOS = 2_000_000_000L;
+	/** A block is launched when its beat is this far ahead at most, and at least the shorter. */
+	private static final long FLIGHT_NANOS = 2_300_000_000L;
+	private static final long MIN_FLIGHT = 1_300_000_000L;
 	/** No more than this many in the air, and at least this long between two: a game, not a flood. */
-	private static final int MAX_NOTES = 6;
-	private static final long MIN_GAP = 300_000_000L;
+	private static final int MAX_NOTES = 8;
+	private static final long MIN_GAP = 250_000_000L;
 	private static final long OBSTACLE_GAP = 4_000_000_000L;
 	/** A red block can be hit while this close (blocks along its path). */
 	private static final double HIT_FROM = 3.4;
@@ -79,9 +81,6 @@ public final class BeatSaber {
 
 	private static boolean on;
 	private static final List<Note> notes = new ArrayList<>();
-	private static long lastBeatSeen;
-	/** Recent beats, to tell the tempo and land each block on a coming beat. */
-	private static final java.util.ArrayDeque<Long> beats = new java.util.ArrayDeque<>();
 	/** The lane's direction: kept while you turn to hit, changed only when you face elsewhere for a while. */
 	private static float laneYaw = Float.NaN;
 	private static long facingAwaySince;
@@ -92,9 +91,6 @@ public final class BeatSaber {
 	private static int combo;
 	private static int best;
 	private static int missed;
-	/** The beat of a screen heard this frame, for the next spawn. */
-	private static float heardBeat;
-	private static long heardBeatAt;
 	private static float heardCalm = 1F;
 	private static long feedbackAt;
 	private static boolean feedbackGood;
@@ -115,7 +111,7 @@ public final class BeatSaber {
 	public static boolean toggle() {
 		on = !on;
 		notes.clear();
-		beats.clear();
+		scheduled.clear();
 		laneYaw = Float.NaN;
 		score = 0;
 		combo = 0;
@@ -123,11 +119,18 @@ public final class BeatSaber {
 		return on;
 	}
 
-	/** A screen you hear had this beat: the strongest of the frame starts the next block. */
-	public static void offerBeat(float beat, long beatAt, float level) {
-		if (beatAt > heardBeatAt || beat > heardBeat) {
-			heardBeat = beat;
-			heardBeatAt = Math.max(heardBeatAt, beatAt);
+	/** The nearest screen you hear this frame: its player knows the beats to come. */
+	private static ru.deelter.absolutecinema.client.media.MediaPlayer heardPlayer;
+	private static double heardDistance = Double.MAX_VALUE;
+	/** Beats already given a block, by media position, for the player they came from. */
+	private static final java.util.Set<Long> scheduled = new java.util.HashSet<>();
+	private static Object scheduledFor;
+
+	public static void offerPlayer(ru.deelter.absolutecinema.client.media.MediaPlayer player, double distance,
+	                               float level) {
+		if (player != null && distance < heardDistance) {
+			heardPlayer = player;
+			heardDistance = distance;
 		}
 		heardCalm = Math.min(heardCalm, level);
 	}
@@ -165,8 +168,8 @@ public final class BeatSaber {
 					at.x, at.y, at.z, random.nextGaussian() * 0.15, random.nextGaussian() * 0.15 + 0.1,
 					random.nextGaussian() * 0.15);
 		}
-		mc.getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.EXPERIENCE_ORB_PICKUP,
-				1.4F + Math.min(combo, 10) * 0.05F));
+		mc.getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.NOTE_BLOCK_BASEDRUM.value(),
+				1F + Math.min(combo, 10) * 0.03F));
 		feedback(true);
 	}
 
@@ -204,47 +207,38 @@ public final class BeatSaber {
 	/** Each frame, with the screens: spawn on new beats, judge what reached you, draw the rest. */
 	public static void render(SubmitNodeCollector output, Vec3 camera, PoseStack pose) {
 		Minecraft mc = Minecraft.getInstance();
-		float beat = heardBeat;
-		long beatAt = heardBeatAt;
+		var player = heardPlayer;
 		float calm = heardCalm;
-		heardBeat = 0F;
+		heardPlayer = null;
+		heardDistance = Double.MAX_VALUE;
 		heardCalm = 1F;
 		if (!on || mc.player == null || mc.level == null) {
 			return;
 		}
 		long now = System.nanoTime();
-		if (beatAt != lastBeatSeen && beat > 0.4F) {
-			lastBeatSeen = beatAt;
-			beats.addLast(beatAt);
-			while (beats.size() > 9) {
-				beats.removeFirst();
+		if (player != null) {
+			if (scheduledFor != player) {
+				// another screen or a restarted player: its beats are new
+				scheduledFor = player;
+				scheduled.clear();
 			}
-			spawn(mc, now, beatAt, calm);
+			long position = player.position();
+			for (long beat : player.beatsAhead()) {
+				long lead = beat - position;
+				// launched so it reaches you on that very beat: far enough ahead to be read
+				if (lead >= MIN_FLIGHT && lead <= FLIGHT_NANOS && scheduled.add(beat)) {
+					spawn(mc, now, lead, calm);
+				}
+			}
+			if (scheduled.size() > 256) {
+				scheduled.clear();
+			}
 		}
 		judge(mc, now);
 		hint(mc, now);
 		for (Note note : notes) {
 			draw(output, pose, camera, note, now);
 		}
-	}
-
-	/** The beat period: the median gap of the recent beats, or none yet. */
-	private static long period() {
-		if (beats.size() < 4) {
-			return 0;
-		}
-		List<Long> gaps = new ArrayList<>();
-		Long previous = null;
-		for (long beat : beats) {
-			if (previous != null) {
-				gaps.add(beat - previous);
-			}
-			previous = beat;
-		}
-		gaps.sort(null);
-		long median = gaps.get(gaps.size() / 2);
-		// a beat every 0.25 to 1.2 s; outside that it's not a tempo to trust
-		return median >= 250_000_000L && median <= 1_200_000_000L ? median : 0;
 	}
 
 	/** The lane follows your view only once you have faced elsewhere for three seconds. */
@@ -265,22 +259,12 @@ public final class BeatSaber {
 		return laneYaw;
 	}
 
-	private static void spawn(Minecraft mc, long now, long beatAt, float calm) {
+	private static void spawn(Minecraft mc, long now, long flight, float calm) {
 		float yaw = laneYaw(mc, now);
 		if (notes.size() >= MAX_NOTES || now - lastSpawn < MIN_GAP) {
 			return;
 		}
 		lastSpawn = now;
-		// land on a coming beat: the first one about two seconds from this beat, at the track's tempo
-		long period = period();
-		long flight = FLIGHT_NANOS;
-		if (period > 0) {
-			long beatsAhead = Math.max(1, Math.round((double) FLIGHT_NANOS / period));
-			flight = beatAt + beatsAhead * period - now;
-			if (flight < 1_200_000_000L) {
-				flight += period;
-			}
-		}
 		ThreadLocalRandom random = ThreadLocalRandom.current();
 		Vec3 forward = Vec3.directionFromRotation(0F, yaw);
 		Vec3 right = new Vec3(-forward.z, 0, forward.x);

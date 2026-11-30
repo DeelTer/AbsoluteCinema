@@ -76,6 +76,49 @@ final class AudioOutput implements AutoCloseable {
 	private int levelHead;
 	private long framesQueued;
 
+	/** Decoded audio waiting for OpenAL: about two and a half seconds, so beats are known before they play. */
+	private static final int AHEAD_FRAMES = SAMPLE_RATE * 5 / 2;
+	private final java.util.ArrayDeque<byte[]> ahead = new java.util.ArrayDeque<>();
+	private int aheadFrames;
+
+	/** Beats found while decoding, by the frame they start at; and the detector's state. */
+	private final java.util.ArrayDeque<Long> beatFrames = new java.util.ArrayDeque<>();
+	private float beatPeak = 0.05F;
+	private float beatLastNorm;
+	private float beatRiseAverage = 0.01F;
+	private long beatLastFrame = Long.MIN_VALUE / 2;
+
+	/**
+	 * The same detector as the screen's bounce, run on each chunk as it is decoded: loudness against its recent
+	 * peak, a beat where it rises sharply above the usual rises, at most one per 0.28 s.
+	 */
+	private void detectBeat(float rms, long frame) {
+		float dt = (float) CHUNK_FRAMES / SAMPLE_RATE;
+		beatPeak = Math.max(Math.max(rms, beatPeak * (float) Math.exp(-dt * 0.25F)), 0.02F);
+		float norm = rms / beatPeak;
+		float rise = Math.max(0F, norm - beatLastNorm);
+		beatLastNorm = norm;
+		beatRiseAverage += (rise - beatRiseAverage) * Math.min(1F, dt * 1.2F);
+		if (rise > beatRiseAverage * 2.6F + 0.04F && frame - beatLastFrame > SAMPLE_RATE * 28 / 100) {
+			beatLastFrame = frame;
+			synchronized (beatFrames) {
+				beatFrames.addLast(frame);
+				while (beatFrames.size() > 64) {
+					beatFrames.removeFirst();
+				}
+			}
+		}
+	}
+
+	/** Media positions (nanoseconds) of the beats still to be heard, earliest first. */
+	public long[] beatsAhead() {
+		long now = playedFrames;
+		synchronized (beatFrames) {
+			return beatFrames.stream().filter(frame -> frame > now)
+					.mapToLong(frame -> Math.max(0, startNanos) + frame * 1_000_000_000L / SAMPLE_RATE).toArray();
+		}
+	}
+
 	private void loudness(byte[] chunk, int frames) {
 		long sum = 0;
 		int samples = frames * channels;
@@ -85,6 +128,7 @@ final class AudioOutput implements AutoCloseable {
 			sum += (long) sample * sample;
 		}
 		double rms = Math.sqrt(sum / Math.max(1.0, samples / 2.0)) / 32768.0;
+		detectBeat((float) rms, framesQueued);
 		synchronized (levels) {
 			levelFrames[levelHead] = framesQueued;
 			levels[levelHead] = (float) rms;
@@ -138,8 +182,9 @@ final class AudioOutput implements AutoCloseable {
 					idle.add(buffer);
 				}
 				boolean wantPlay = !paused && System.nanoTime() >= playAtNanos;
-				// keep the queue full, also while paused, so playback starts the moment it is told to
-				while (!eof && !idle.isEmpty()) {
+				// read ahead of playback (a few chunks a turn, so the start isn't held up): beats are found
+				// here, seconds before they are heard
+				for (int turn = 0; turn < 4 && !eof && aheadFrames < AHEAD_FRAMES; turn++) {
 					int read = in.readNBytes(chunk, 0, chunk.length);
 					int frames = read / (channels * 2);
 					if (frames == 0) {
@@ -147,15 +192,23 @@ final class AudioOutput implements AutoCloseable {
 						break;
 					}
 					loudness(chunk, frames);
-					int buffer = idle.removeLast();
-					pcm.clear();
-					pcm.put(chunk, 0, frames * channels * 2).flip();
-					AL10.alBufferData(buffer, format, pcm, SAMPLE_RATE);
-					AL10.alSourceQueueBuffers(source, buffer);
-					framesIn.put(buffer, frames);
+					ahead.addLast(java.util.Arrays.copyOf(chunk, frames * channels * 2));
+					aheadFrames += frames;
 					if (read < chunk.length) {
 						eof = true;
 					}
+				}
+				// keep the queue full, also while paused, so playback starts the moment it is told to
+				while (!ahead.isEmpty() && !idle.isEmpty()) {
+					byte[] data = ahead.removeFirst();
+					int frames = data.length / (channels * 2);
+					aheadFrames -= frames;
+					int buffer = idle.removeLast();
+					pcm.clear();
+					pcm.put(data).flip();
+					AL10.alBufferData(buffer, format, pcm, SAMPLE_RATE);
+					AL10.alSourceQueueBuffers(source, buffer);
+					framesIn.put(buffer, frames);
 				}
 				int state = AL10.alGetSourcei(source, AL10.AL_SOURCE_STATE);
 				int queued = AL10.alGetSourcei(source, AL10.AL_BUFFERS_QUEUED);
@@ -169,7 +222,7 @@ final class AudioOutput implements AutoCloseable {
 				playedFrames = processed + offset;
 				stampNanos = System.nanoTime();
 				running = AL10.alGetSourcei(source, AL10.AL_SOURCE_STATE) == AL10.AL_PLAYING;
-				if (eof && queued == 0) {
+				if (eof && queued == 0 && ahead.isEmpty()) {
 					ended = true;
 				}
 				Thread.sleep(4);
