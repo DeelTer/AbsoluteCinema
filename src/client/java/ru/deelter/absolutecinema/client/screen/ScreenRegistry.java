@@ -148,6 +148,13 @@ public final class ScreenRegistry {
 		screen.timeline = timeline;
 	}
 
+	public void queue(UUID id, List<String> queue) {
+		ClientScreen screen = screens.get(id);
+		if (screen != null) {
+			screen.queue = queue;
+		}
+	}
+
 	public void status(UUID id, ScreenStatus status, float progress) {
 		ClientScreen screen = screens.get(id);
 		if (screen != null) {
@@ -175,6 +182,7 @@ public final class ScreenRegistry {
 		MediaCache.INSTANCE.stopAll();
 		// whatever a screen lost track of: nothing may keep playing
 		MediaPlayer.stopEverything();
+		ru.deelter.absolutecinema.client.Immersion.reset();
 	}
 
 	/** Drops every download and player; screens pick their media up again on the next tick. */
@@ -263,6 +271,14 @@ public final class ScreenRegistry {
 				active.add(screen);
 			}
 		}
+
+		boolean watching = false;
+		for (ClientScreen screen : active) {
+			// inside the sound's reach of something that plays
+			watching |= screen.phase == Phase.PLAYING && screen.media != null
+					&& screen.center().distanceTo(eye) <= screen.info.hearRadius();
+		}
+		ru.deelter.absolutecinema.client.Immersion.tick(mc, watching);
 
 		for (ClientScreen screen : candidates) {
 			if (relay == null) {

@@ -15,6 +15,8 @@ messages:
   cached: "<!i><#FFD700>Cinema <#C7B9A6>» <#FFD700><title> <#C7B9A6>is in the cache"
   failed: "<!i><#EA4B3C>Cinema <#C7A6AB>» Could not load: <reason>"
   queued: "<!i><#FFD700>Cinema <#C7B9A6>» Queued on <#FFD700><name><#C7B9A6>, position <#FFD700><position>"
+  claimed: "<!i><#FFD700>Cinema <#C7B9A6>» The screen is yours now"
+  claim-has-own: "<!i><#FFD700>Cinema <#C7B9A6>» <#EA4B3C>You already have a screen: remove it first"
   playlist-loading: "<!i><#FFD700>Cinema <#C7B9A6>» Reading the playlist…"
   playlist-queued: "<!i><#FFD700>Cinema <#C7B9A6>» Added <#FFD700><count> <#C7B9A6>videos to <#FFD700><name>"
   queue-full: "<!i><#EA4B3C>Cinema <#C7A6AB>» The queue is full"

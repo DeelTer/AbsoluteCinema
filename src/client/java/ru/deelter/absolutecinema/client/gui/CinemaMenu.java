@@ -16,6 +16,7 @@ import ru.deelter.absolutecinema.sync.Phase;
 import ru.deelter.absolutecinema.sync.Protocol;
 import ru.deelter.absolutecinema.sync.Wire;
 
+import java.util.List;
 import java.util.UUID;
 
 /**
@@ -209,6 +210,32 @@ public final class CinemaMenu extends Screen {
 		});
 
 		y += ROW;
+		addRenderableWidget(new AbstractSliderButton(left, y, WIDTH, 20, Component.empty(), config.immersion / 100.0) {
+			{
+				updateMessage();
+				setTooltip(Tooltip.create(Component.translatable("absolutecinema.config.immersion.tip")));
+			}
+
+			@Override
+			protected void updateMessage() {
+				setMessage(Component.translatable("absolutecinema.menu.immersion", Math.round(value * 100)));
+			}
+
+			@Override
+			protected void applyValue() {
+				config.immersion = (int) Math.round(value * 100);
+				config.save();
+			}
+		});
+
+		y += ROW;
+		if (target.info.personal() && !own() && target.info.goneAtNanos() > 0 && link.rights().ownScreens()) {
+			addRenderableWidget(Button.builder(Component.translatable("absolutecinema.menu.claim"),
+							b -> control(Protocol.ACTION_CLAIM, 0)).bounds(left, y, WIDTH, 20)
+					.tooltip(Tooltip.create(Component.translatable("absolutecinema.menu.claim_tip"))).build());
+			y += ROW;
+		}
+		initQueuePanel(left, control);
 		if (own() || !target.info.personal() && link.rights().admin()) {
 			addRenderableWidget(Button.builder(Component.translatable("absolutecinema.menu.remove"),
 					b -> {
@@ -233,6 +260,77 @@ public final class CinemaMenu extends Screen {
 		setInitialFocus(linkBox);
 	}
 
+
+	// the queue, beside the menu
+
+	private static final int QUEUE_WIDTH = 180;
+	private static final int QUEUE_ROWS = 8;
+	private static final int QUEUE_ROW = 22;
+	private int queueX = -1;
+	private int queueY;
+
+	/** What comes next, one row each, with up, down and remove for those who control the screen. */
+	private void initQueuePanel(int left, boolean control) {
+		queueX = left + WIDTH + 12;
+		if (queueX + QUEUE_WIDTH > width - 4) {
+			queueX = left - QUEUE_WIDTH - 12;
+		}
+		if (queueX < 4) {
+			// no room on either side
+			queueX = -1;
+			return;
+		}
+		queueY = Math.max(20, height / 2 - 90) + 30 + 24;
+		List<String> queue = target.queue;
+		UUID id = target.id();
+		for (int i = 0; i < Math.min(queue.size(), QUEUE_ROWS) && control; i++) {
+			int index = i;
+			int y = queueY + i * QUEUE_ROW;
+			int x = queueX + QUEUE_WIDTH - 48;
+			addRenderableWidget(Button.builder(Component.literal("▲"), b -> editQueue(id, Protocol.QUEUE_MOVE, index,
+					index - 1)).bounds(x, y, 16, 20).build()).active = i > 0;
+			addRenderableWidget(Button.builder(Component.literal("▼"), b -> editQueue(id, Protocol.QUEUE_MOVE, index,
+					index + 1)).bounds(x + 16, y, 16, 20).build()).active = i < queue.size() - 1;
+			addRenderableWidget(Button.builder(Component.literal("✕"), b -> editQueue(id, Protocol.QUEUE_REMOVE, index,
+					0)).bounds(x + 32, y, 16, 20).build());
+		}
+	}
+
+	private void editQueue(UUID id, byte op, int index, int to) {
+		link.send(Protocol.C_QUEUE, out -> {
+			Wire.writeUuid(out, id);
+			out.writeByte(op);
+			out.writeInt(index);
+			out.writeInt(to);
+		});
+	}
+
+	private void drawQueue(GuiGraphicsExtractor graphics) {
+		if (queueX < 0 || target == null) {
+			return;
+		}
+		List<String> queue = target.queue;
+		graphics.text(font, Component.translatable("absolutecinema.menu.queue_title"), queueX, queueY - 24, ACCENT);
+		String now = target.media == null ? "" : "▶ " + target.media.title();
+		if (!now.isEmpty()) {
+			graphics.text(font, Component.literal(font.plainSubstrByWidth(now, QUEUE_WIDTH)), queueX, queueY - 12,
+					TEXT);
+		}
+		if (queue.isEmpty()) {
+			graphics.text(font, Component.translatable("absolutecinema.menu.queue_empty"), queueX, queueY + 6, TEXT);
+			return;
+		}
+		int textWidth = QUEUE_WIDTH - 52;
+		for (int i = 0; i < Math.min(queue.size(), QUEUE_ROWS); i++) {
+			String label = (i + 1) + ". " + queue.get(i);
+			graphics.text(font, Component.literal(font.plainSubstrByWidth(label, textWidth)), queueX,
+					queueY + i * QUEUE_ROW + 6, 0xFFFFFFFF);
+		}
+		if (queue.size() > QUEUE_ROWS) {
+			graphics.text(font, Component.translatable("absolutecinema.menu.queue_more", queue.size() - QUEUE_ROWS),
+					queueX, queueY + QUEUE_ROWS * QUEUE_ROW + 6, TEXT);
+		}
+	}
 
 	private void play(boolean queue) {
 		String value = linkBox.getValue().strip();
@@ -398,6 +496,7 @@ public final class CinemaMenu extends Screen {
 		if (target.info.locked()) {
 			owner = Component.translatable("absolutecinema.menu.locked");
 		}
+		drawQueue(graphics);
 		graphics.centeredText(font, Component.literal(target.info.name()), width / 2, top, ACCENT);
 		String playing = target.media == null ? "" : (target.media.live() ? "● " : "") + target.media.title()
 				+ (target.media.artist().isBlank() ? "" : " — " + target.media.artist());
@@ -413,7 +512,8 @@ public final class CinemaMenu extends Screen {
 		ru.deelter.absolutecinema.sync.Timeline t = target.timeline;
 		return target.generation + "|" + target.phase + "|" + t.paused() + "|" + t.loop() + "|"
 				+ (target.solo != null) + "|" + (target.solo != null && target.solo.paused()) + "|"
-				+ (target.media != null) + "|" + target.info.locked() + "|" + link.rights();
+				+ (target.media != null) + "|" + target.info.locked() + "|" + link.rights() + "|" + target.queue
+				+ "|" + target.info.goneAtNanos() + "|" + target.info.owner();
 	}
 
 	private String shownState;

@@ -217,6 +217,8 @@ public final class ScreenManager {
 			}
 		}
 		releaseLive(screen);
+		queueSent.remove(screen.getId());
+		preloaded.remove(screen.getId());
 		screens.remove(screen.getId());
 		votes.forget(screen.getId());
 		screen.nextTicket();
@@ -243,6 +245,7 @@ public final class ScreenManager {
 	}
 
 	private void save(CinemaScreen screen) {
+		syncQueue(screen);
 		if (screen.personal()) {
 			return;
 		}
@@ -640,6 +643,10 @@ public final class ScreenManager {
 		if (screen == null || !knows(player, screen)) {
 			return;
 		}
+		if (action == Protocol.ACTION_CLAIM) {
+			claim(player, screen);
+			return;
+		}
 		if (!mayControl(player, screen)) {
 			if (action != Protocol.ACTION_REMOVE && action != Protocol.ACTION_LOOP_ON && action != Protocol.ACTION_LOOP_OFF) {
 				if (tooSoon(lastProposal, player, settings.importCooldownNanos())) {
@@ -667,6 +674,30 @@ public final class ScreenManager {
 				// unknown action from a newer client
 			}
 		}
+	}
+
+	/** Someone takes over a player's screen whose owner left: it stays, with what it plays, as theirs. */
+	private void claim(Player player, CinemaScreen screen) {
+		if (!screen.personal() || screen.getGoneAtNanos() == 0 || player.getUniqueId().equals(screen.getOwner())) {
+			return;
+		}
+		if (!player.hasPermission("absolutecinema.window")) {
+			tell(player, "no-permission");
+			return;
+		}
+		if (window(player) != null) {
+			tell(player, "claim-has-own");
+			return;
+		}
+		windows.remove(screen.getOwner(), screen.getId());
+		screen.setOwner(player.getUniqueId());
+		screen.setOwnerName(player.getName());
+		screen.setGoneAtNanos(0);
+		screen.setOwnerSeenNanos(now());
+		windows.put(player.getUniqueId(), screen.getId());
+		votes.forget(screen.getId());
+		changed(screen);
+		tell(player, "claimed", "name", screen.getName());
 	}
 
 	/** A screen made from the menu: the player's own in front of them, or a server one at the block looked at. */
@@ -1159,7 +1190,18 @@ public final class ScreenManager {
 			long now = now();
 			if (near) {
 				window.setOwnerSeenNanos(now);
-			} else if (now - window.getOwnerSeenNanos() > settings.windowGraceNanos()) {
+				if (window.getGoneAtNanos() != 0) {
+					// back in time: the countdown goes
+					window.setGoneAtNanos(0);
+					changed(window);
+				}
+			} else if (window.getGoneAtNanos() == 0 && settings.windowGraceNanos() > 0
+					&& now - window.getOwnerSeenNanos() > 2_000_000_000L) {
+				// gone for a moment, not just a hiccup: show everyone when the screen goes
+				window.setGoneAtNanos(window.getOwnerSeenNanos() + settings.windowGraceNanos());
+				changed(window);
+			}
+			if (!near && now - window.getOwnerSeenNanos() > settings.windowGraceNanos()) {
 				// gone, kicked, or far away for longer than the grace period
 				remove(window);
 			}
@@ -1168,6 +1210,7 @@ public final class ScreenManager {
 
 	private void sendEverything(Player player, CinemaScreen screen) {
 		clients.sendRaw(player, screenMessage(screen));
+		clients.sendRaw(player, queueMessage(screen));
 		if (screen.getMedia() != null) {
 			clients.sendRaw(player, mediaMessage(screen));
 			clients.sendRaw(player, timelineMessage(screen));
@@ -1206,6 +1249,63 @@ public final class ScreenManager {
 			out.writeByte(screen.getStatus().ordinal());
 			out.writeFloat(screen.getStatusProgress());
 		});
+	}
+
+	/** What each screen's players were last told is queued, to tell them only of changes. */
+	private final Map<UUID, List<String>> queueSent = new java.util.HashMap<>();
+
+	private void syncQueue(CinemaScreen screen) {
+		List<String> now = List.copyOf(screen.getQueue());
+		if (!now.equals(queueSent.get(screen.getId()))) {
+			queueSent.put(screen.getId(), now);
+			broadcast(screen, queueMessage(screen));
+		}
+	}
+
+	private byte[] queueMessage(CinemaScreen screen) {
+		List<String> items = List.copyOf(screen.getQueue());
+		return ClientRegistry.encode(Protocol.S_QUEUE, out -> {
+			Wire.writeUuid(out, screen.getId());
+			out.writeInt(items.size());
+			for (String item : items) {
+				Wire.writeString(out, queueLabel(item));
+			}
+		});
+	}
+
+	/** A queued link as players see it: the title once the server has the video, else the link, shortened. */
+	private String queueLabel(String input) {
+		MediaSource source = MediaSource.parse(input, true);
+		if (source != null) {
+			MediaEntry entry = importer.library().find(source.key());
+			if (entry != null && !entry.title().isBlank()) {
+				return entry.artist().isBlank() ? entry.title() : entry.title() + " — " + entry.artist();
+			}
+		}
+		String label = input.strip().replaceFirst("^https?://(www\\.)?", "");
+		return label.length() > 80 ? label.substring(0, 80) + "…" : label;
+	}
+
+	/** A player moves or removes something queued on a screen they control. */
+	public void onQueue(Player player, UUID screenId, byte op, int index, int to) {
+		CinemaScreen screen = controlled(screens.get(screenId));
+		if (screen == null || !knows(player, screen) || !mayControl(player, screen)) {
+			return;
+		}
+		List<String> items = new ArrayList<>(screen.getQueue());
+		if (index < 0 || index >= items.size()) {
+			return;
+		}
+		if (op == Protocol.QUEUE_REMOVE) {
+			items.remove(index);
+		} else if (op == Protocol.QUEUE_MOVE && to >= 0 && to < items.size()) {
+			items.add(to, items.remove(index));
+		} else {
+			return;
+		}
+		screen.getQueue().clear();
+		screen.getQueue().addAll(items);
+		save(screen);
 	}
 
 	private void broadcast(CinemaScreen screen, byte[] message) {

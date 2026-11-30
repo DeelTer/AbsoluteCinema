@@ -7,6 +7,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.renderer.SubmitNodeCollector;
 import net.minecraft.client.renderer.rendertype.RenderTypes;
+import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.client.renderer.texture.DynamicTexture;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
@@ -461,7 +462,25 @@ public final class ScreenRenderer {
 			textLeftAligned(output, pose, font, name, w - width, textY, textSize,
 					screen.info.personal() ? TEXT : ACCENT, w);
 		}
+		String leaving = leavingText(screen);
+		if (leaving != null) {
+			// the owner left: everyone sees when it goes, and may take it over from its menu
+			textLeftAligned(output, pose, font, leaving, -w, textY + textSize * 1.4F, textSize, ERROR, w * 2);
+		}
 		pose.popPose();
+	}
+
+	/** "Goes away in 4 min" for a player's screen whose owner left, else null. */
+	public static String leavingText(ClientScreen screen) {
+		var link = ru.deelter.absolutecinema.client.AbsoluteCinemaClient.link();
+		if (screen.info.goneAtNanos() <= 0 || link == null || !link.clock().isReady()) {
+			return null;
+		}
+		long left = Math.max(0, screen.info.goneAtNanos() - link.clock().toServer(System.nanoTime()));
+		long seconds = (left + 999_999_999L) / 1_000_000_000L;
+		return seconds >= 60
+				? Component.translatable("absolutecinema.screen.leaving_minutes", (seconds + 59) / 60).getString()
+				: Component.translatable("absolutecinema.screen.leaving_seconds", seconds).getString();
 	}
 
 	/** A player's face from their skin, with an outline of {@code ring} if not 0, dimmed while they download. */
@@ -510,8 +529,31 @@ public final class ScreenRenderer {
 	 * The picture's surface: flat, or bent around the viewer by {@code curve} degrees edge to edge, drawn as
 	 * narrow strips. Half-sizes {@code w}, {@code h}; the middle stays at the center, the edges come forward.
 	 */
+	/**
+	 * The picture and the frame are opaque: drawn with the solid geometry, before anything translucent, so a text
+	 * display's background or glass in front of a screen shows the picture behind it, not the world.
+	 */
+	private static boolean opaque;
+
+	private static net.minecraft.client.renderer.rendertype.RenderType type(Identifier texture) {
+		if (seeThrough) {
+			return RenderTypes.textSeeThrough(texture);
+		}
+		return opaque ? RenderTypes.beaconBeam(texture, false) : RenderTypes.text(texture);
+	}
+
 	private static void surface(SubmitNodeCollector output, PoseStack pose, Identifier texture, float w, float h,
 	                            float curve, float z, int argb, boolean back) {
+		opaque = (argb >>> 24) == 0xFF;
+		try {
+			surfaceOf(output, pose, texture, w, h, curve, z, argb, back);
+		} finally {
+			opaque = false;
+		}
+	}
+
+	private static void surfaceOf(SubmitNodeCollector output, PoseStack pose, Identifier texture, float w, float h,
+	                              float curve, float z, int argb, boolean back) {
 		if (curve < 1F) {
 			quad(output, pose, texture, -w, -h, w, h, z, argb, back);
 			return;
@@ -519,7 +561,7 @@ public final class ScreenRenderer {
 		double angle = Math.toRadians(curve);
 		double radius = 2.0 * w / angle;
 		int strips = Math.max(4, (int) Math.ceil(curve / 4F));
-		output.submitCustomGeometry(pose, (seeThrough ? RenderTypes.textSeeThrough(texture) : RenderTypes.text(texture)), (matrix, consumer) -> {
+		output.submitCustomGeometry(pose, type(texture), (matrix, consumer) -> {
 			for (int i = 0; i < strips; i++) {
 				double a0 = -angle / 2 + angle * i / strips;
 				double a1 = -angle / 2 + angle * (i + 1) / strips;
@@ -551,7 +593,7 @@ public final class ScreenRenderer {
 		// y0/y1 are measured downward from the top in the callers' terms: flip to Y up
 		float top = -y0;
 		float bottom = -y1;
-		output.submitCustomGeometry(pose, (seeThrough ? RenderTypes.textSeeThrough(texture) : RenderTypes.text(texture)), (matrix, consumer) -> {
+		output.submitCustomGeometry(pose, type(texture), (matrix, consumer) -> {
 			if (back) {
 				vertex(consumer, matrix, x1, bottom, z, 1, 1, argb);
 				vertex(consumer, matrix, x0, bottom, z, 0, 1, argb);
@@ -568,7 +610,9 @@ public final class ScreenRenderer {
 
 	private static void vertex(VertexConsumer consumer, PoseStack.Pose pose, float x, float y, float z, float u,
 	                           float v, int argb) {
-		consumer.addVertex(pose, x, y, z).setColor(argb).setUv(u, v).setLight(LIGHT);
+		// overlay and normal only count for render types that have them (the opaque picture), others skip them
+		consumer.addVertex(pose, x, y, z).setColor(argb).setUv(u, v).setOverlay(OverlayTexture.NO_OVERLAY)
+				.setLight(LIGHT).setNormal(pose, 0F, 0F, 1F);
 	}
 
 	/** Centered text, {@code size} blocks high, top at {@code y} (downward). */

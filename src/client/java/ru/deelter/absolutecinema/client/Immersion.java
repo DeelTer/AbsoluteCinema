@@ -1,0 +1,59 @@
+package ru.deelter.absolutecinema.client;
+
+import net.minecraft.client.Minecraft;
+import net.minecraft.sounds.SoundSource;
+import ru.deelter.absolutecinema.client.config.ClientConfig;
+
+/**
+ * Immersion, like a headset's cinema mode: while a screen plays near you, the world around goes darker and the
+ * game's own sounds quieter, by {@link ClientConfig#immersion} percent. Eased in and out over a second or two.
+ * The picture is drawn without the world's light, so it stays bright.
+ */
+public final class Immersion {
+
+	/** At full immersion: how dark the world gets (the Darkness effect's scale) and how much quieter. */
+	private static final float MAX_DARKNESS = 0.7F;
+	private static final float MAX_QUIETER = 0.85F;
+
+	private static float level;
+	private static float soundsRefreshedAt;
+
+	private Immersion() {
+	}
+
+	/** Once a client tick. */
+	public static void tick(Minecraft mc, boolean watching) {
+		float target = watching ? Math.clamp(ClientConfig.get().immersion, 0, 100) / 100F : 0F;
+		float step = 0.05F;
+		level = target > level ? Math.min(target, level + step) : Math.max(target, level - step * 1.5F);
+		// sounds already playing keep their volume until told: refresh them on a real change
+		if (Math.abs(level - soundsRefreshedAt) > 0.02F || level == 0F && soundsRefreshedAt != 0F
+				|| level == target && soundsRefreshedAt != level) {
+			soundsRefreshedAt = level;
+			for (SoundSource source : SoundSource.values()) {
+				mc.getSoundManager().refreshCategoryVolume(source);
+			}
+		}
+	}
+
+	public static float darkness() {
+		return level * MAX_DARKNESS;
+	}
+
+	/** Multiplier for the game's sounds; screens play through their own channels and are not touched. */
+	public static float soundFactor() {
+		return 1F - level * MAX_QUIETER;
+	}
+
+	/** Leaving the server: back to normal at once, sounds already playing included. */
+	public static void reset() {
+		if (level > 0F || soundsRefreshedAt > 0F) {
+			level = 0F;
+			soundsRefreshedAt = 0F;
+			Minecraft mc = Minecraft.getInstance();
+			for (SoundSource source : SoundSource.values()) {
+				mc.getSoundManager().refreshCategoryVolume(source);
+			}
+		}
+	}
+}

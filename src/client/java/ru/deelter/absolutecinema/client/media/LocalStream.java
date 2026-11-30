@@ -163,8 +163,28 @@ final class LocalStream {
 		connection.setConnectTimeout(10_000);
 		connection.setReadTimeout(30_000);
 		connection.setRequestProperty("Range", "bytes=" + start + "-" + end);
-		try (InputStream in = connection.getInputStream()) {
-			in.transferTo(out);
+		try {
+			if (connection.getResponseCode() != 206 || !("bytes " + start + "-" + end + "/" + download.total)
+					.equals(connection.getHeaderField("Content-Range"))) {
+				throw new IOException("Relay returned an unexpected byte range");
+			}
+			try (InputStream in = connection.getInputStream()) {
+				DownloadPacing.Reader reader = new DownloadPacing.Reader();
+				byte[] buffer = new byte[8192];
+				long position = start;
+				while (!download.cancelled && position <= end) {
+					int read = in.read(buffer, 0, (int) Math.min(buffer.length, end - position + 1));
+					if (read < 0) break;
+					try {
+						MediaCache.pace(reader, download, position, read);
+					} catch (InterruptedException e) {
+						Thread.currentThread().interrupt();
+						return;
+					}
+					out.write(buffer, 0, read);
+					position += read;
+				}
+			}
 		} finally {
 			connection.disconnect();
 		}

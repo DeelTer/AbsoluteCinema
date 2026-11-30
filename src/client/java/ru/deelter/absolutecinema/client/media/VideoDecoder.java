@@ -80,11 +80,12 @@ public final class VideoDecoder implements AutoCloseable {
 				buffer.flip();
 				long pts = Math.max(0, startNanos) + index * 1_000_000_000L / fps;
 				index++;
-				while (!closed && !ready.offer(new Frame(pts, buffer), 200, TimeUnit.MILLISECONDS)) {
-					// wait for the renderer to take one
-				}
-				if (!closed) {
-					inFlight = null;
+				Frame frame = new Frame(pts, buffer);
+				while (!closed) {
+					if (ready.offer(frame, 200, TimeUnit.MILLISECONDS)) {
+						inFlight = null;
+						break;
+					}
 				}
 			}
 		} catch (IOException e) {
@@ -98,6 +99,7 @@ public final class VideoDecoder implements AutoCloseable {
 			if (inFlight != null) {
 				free.offer(inFlight);
 			}
+			if (closed) drainReady();
 		}
 	}
 
@@ -143,6 +145,10 @@ public final class VideoDecoder implements AutoCloseable {
 			free.offer(peeked.pixels());
 			peeked = null;
 		}
+		drainReady();
+	}
+
+	private void drainReady() {
 		for (Frame frame; (frame = ready.poll()) != null; ) {
 			free.offer(frame.pixels());
 		}

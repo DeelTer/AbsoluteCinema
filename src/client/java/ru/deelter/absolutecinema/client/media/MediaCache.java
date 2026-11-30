@@ -45,8 +45,7 @@ public final class MediaCache {
 	public static final MediaCache INSTANCE = new MediaCache();
 
 	private static final long MAX_FILE = 8L << 30;
-	private static final long MIN_RATE = 400L << 10;
-
+	private static final int CHUNK_BYTES = 8 << 10;
 	private final Path folder = FabricLoader.getInstance().getGameDir().resolve("absolutecinema/cache");
 	private final ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor();
 	private final ScheduledExecutorService cleaner = Executors.newSingleThreadScheduledExecutor(
@@ -79,6 +78,7 @@ public final class MediaCache {
 		final AtomicInteger users = new AtomicInteger();
 		/** A live stream: never downloaded, always read from the relay. */
 		final boolean live;
+
 
 		Download(URI uri, Path file, String id, long durationNanos, boolean live) {
 			this.live = live;
@@ -322,39 +322,22 @@ public final class MediaCache {
 				throw new IOException("file too large");
 			}
 			download.downloaded = have;
-			long rate = rate(download);
-			Debug.log("download {} fetching from byte {} of {} at up to {} KB/s", download.id, have, download.total,
-					rate >> 10);
-			long windowStart = System.nanoTime();
-			long windowBytes = 0;
+			DownloadPacing.Reader reader = new DownloadPacing.Reader();
 			try (InputStream in = connection.getInputStream();
 			     OutputStream out = Files.newOutputStream(download.part, StandardOpenOption.CREATE,
 					     have > 0 ? StandardOpenOption.APPEND : StandardOpenOption.TRUNCATE_EXISTING,
 					     StandardOpenOption.WRITE)) {
-				byte[] buffer = new byte[32 << 10];
+				byte[] buffer = new byte[CHUNK_BYTES];
 				for (int read; (read = in.read(buffer)) != -1; ) {
-					if (download.cancelled) {
-						return;
-					}
-					if (download.downloaded >= download.allowedBytes()) {
-						// far enough ahead of playback: close, and come back when it moves on
-						out.write(buffer, 0, read);
-						download.downloaded += read;
-						return;
-					}
+					if (download.cancelled || download.playheadOutOfReach()) return;
+					pace(reader, download, download.downloaded, read);
 					out.write(buffer, 0, read);
 					out.flush();
 					download.downloaded += read;
 					if (download.downloaded > MAX_FILE) {
 						throw new IOException("file too large");
 					}
-					// pace: never ahead of the allowed rate, measured over the whole download
-					windowBytes += read;
-					long due = windowStart + windowBytes * 1_000_000_000L / rate;
-					long wait = due - System.nanoTime();
-					if (wait > 0) {
-						Thread.sleep(wait / 1_000_000L, (int) (wait % 1_000_000L));
-					}
+					if (download.downloaded < download.total && download.downloaded >= download.allowedBytes()) return;
 				}
 			}
 			if (download.total > 0 && download.downloaded < download.total) {
@@ -368,20 +351,17 @@ public final class MediaCache {
 		}
 	}
 
-	/**
-	 * Bytes per second for this file: the player's own limit if set, else three times the media's bitrate, which
-	 * keeps well ahead of playback without filling the line.
-	 */
-	private static long rate(Download download) {
-		int limitMbps = ClientConfig.get().downloadLimitMbps;
-		if (limitMbps > 0) {
-			return Math.max(MIN_RATE / 4, limitMbps * 125_000L);
-		}
-		if (download.total > 0 && download.durationNanos > 0) {
-			double bytesPerSecond = download.total / (download.durationNanos / 1e9);
-			return Math.max(MIN_RATE, (long) (bytesPerSecond * 3));
-		}
-		return 2L << 20;
+	static void pace(DownloadPacing.Reader reader, Download d, long position, int bytes) throws InterruptedException {
+		ClientConfig config = ClientConfig.get();
+		double target = DownloadPacing.target(d.total, d.durationNanos, position,
+				d.byteAt(Math.max(0, d.playheadNanos)), config.bufferAheadSeconds);
+		long limit = config.downloadLimitMbps * 125_000L;
+		long now = System.nanoTime();
+		long playhead = d.byteAt(Math.max(0, d.playheadNanos));
+		double floor = DownloadPacing.floor(d.total, d.durationNanos, position, playhead);
+		TimeUnit.NANOSECONDS.sleep(reader.reserve(now, bytes, DownloadPacing.INSTANCE.rate(target, limit, floor)));
+		// Only reserve shared bandwidth once this reader is ready to use it.
+		TimeUnit.NANOSECONDS.sleep(DownloadPacing.INSTANCE.reserveGlobal(System.nanoTime(), bytes, limit));
 	}
 
 	/** Gives the finished file its final name, if nothing reads the part right now. */

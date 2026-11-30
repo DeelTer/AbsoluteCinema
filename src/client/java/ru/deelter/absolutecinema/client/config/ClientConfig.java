@@ -37,6 +37,8 @@ public final class ClientConfig {
 	public int playDistance = 64;
 	/** How near a screen must be before its media starts downloading, blocks. */
 	public int preloadDistance = 32;
+	/** 0..100: while a screen plays near you, how much darker the world and quieter the game get. 0 = off. */
+	public int immersion = 0;
 	/** Volume of single screens, percent by screen id; a friend's loud screen can be turned down alone. */
 	public java.util.Map<String, Integer> screenVolumes = new java.util.HashMap<>();
 	/** Sound comes from the screen's place instead of from everywhere. */
@@ -149,6 +151,7 @@ public final class ClientConfig {
 		fps = Math.clamp(fps, 10, 60);
 		playDistance = Math.clamp(playDistance, 8, 256);
 		preloadDistance = Math.clamp(preloadDistance, 8, 256);
+		immersion = Math.clamp(immersion, 0, 100);
 		if (screenVolumes == null) {
 			screenVolumes = new java.util.HashMap<>();
 		}

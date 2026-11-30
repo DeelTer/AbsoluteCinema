@@ -8,7 +8,7 @@ package ru.deelter.absolutecinema.sync;
 public final class Protocol {
 
 	public static final String CHANNEL = "absolutecinema:main";
-	public static final int VERSION = 4;
+	public static final int VERSION = 5;
 
 	// client -> server
 
@@ -28,6 +28,8 @@ public final class Protocol {
 	public static final byte C_CREATE = 0x07;
 	/** Play from the menu: {@code uuid screen, boolean queue, utf source}. */
 	public static final byte C_PLAY = 0x08;
+	/** Edits a screen's queue: {@code uuid screen, byte op (QUEUE_MOVE, QUEUE_REMOVE), int index, int to}. */
+	public static final byte C_QUEUE = 0x09;
 
 	// server -> client
 
@@ -55,6 +57,11 @@ public final class Protocol {
 	public static final byte S_STATUS = 0x4B;
 	/** What the menu may offer: {@code boolean open, admin, control, ownScreens, votes}. */
 	public static final byte S_MENU = 0x4C;
+	/** What is queued on a screen: {@code uuid screen, int count, count x string label}. */
+	public static final byte S_QUEUE = 0x4D;
+
+	public static final byte QUEUE_MOVE = 0;
+	public static final byte QUEUE_REMOVE = 1;
 
 	// control actions
 	public static final byte ACTION_PAUSE = 1;
@@ -65,6 +72,8 @@ public final class Protocol {
 	public static final byte ACTION_LOOP_ON = 6;
 	public static final byte ACTION_LOOP_OFF = 7;
 	public static final byte ACTION_REMOVE = 8;
+	/** Takes over a player's screen whose owner left, before it goes away. */
+	public static final byte ACTION_CLAIM = 9;
 
 	// what C_CREATE makes
 	/** The player's own screen: seen by others, gone when they leave. */

@@ -30,6 +30,8 @@ public final class ClientScreen {
 	public List<Viewer> viewers = List.of();
 	/** When {@link #viewers} came, to move the heads on between updates. */
 	public long viewersAt;
+	/** What is queued after the current media, as the server labels it. */
+	public List<String> queue = List.of();
 	/** Last frame the heads were drawn, for easing. */
 	public long headFrameAt;
 	/** The pause sign: 0 gone, 1 fully shown, eased between; and when it was last drawn. */

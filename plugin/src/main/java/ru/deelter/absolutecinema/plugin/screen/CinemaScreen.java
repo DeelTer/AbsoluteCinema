@@ -31,7 +31,7 @@ public final class CinemaScreen {
 
 	private final UUID id;
 	private final String name;
-	private final UUID owner;
+	private UUID owner;
 	private String world;
 	private double x;
 	private double y;
@@ -54,6 +54,8 @@ public final class CinemaScreen {
 	private boolean locked;
 	/** The screen this one mirrors, {@code null} if it plays on its own. */
 	private UUID mirrorOf;
+	/** Server clock time at which this player's screen goes away, its owner gone; 0 while they are here. */
+	private long goneAtNanos;
 	/** Finished items go back to the end of the queue: a playlist that never ends. */
 	private boolean repeatQueue;
 
@@ -84,7 +86,7 @@ public final class CinemaScreen {
 
 	public ScreenInfo info() {
 		return new ScreenInfo(id, name, x, y, z, yaw, pitch, width, height, curve, volume, hearRadius, owner,
-				ownerName == null ? "" : ownerName, locked, mirrorOf);
+				ownerName == null ? "" : ownerName, locked, mirrorOf, goneAtNanos);
 	}
 
 	public void place(Location center, float yaw, float pitch) {

@@ -8,6 +8,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ServerData;
 import net.minecraft.client.multiplayer.resolver.ServerAddress;
 import ru.deelter.absolutecinema.AbsoluteCinema;
+import ru.deelter.absolutecinema.client.media.DownloadPacing;
 import ru.deelter.absolutecinema.client.screen.ClientScreen;
 import ru.deelter.absolutecinema.client.screen.ScreenRegistry;
 import ru.deelter.absolutecinema.net.CinemaPayload;
@@ -46,7 +47,7 @@ import java.util.concurrent.CompletionException;
 public final class ServerLink {
 
 	private static final int BURST_PROBES = 8;
-	private static final int STEADY_INTERVAL_TICKS = 40;
+	private static final int STEADY_INTERVAL_TICKS = 20;
 	private static final int HELLO_RETRY_TICKS = 40;
 	private static final int MAX_HELLOS = 5;
 
@@ -126,7 +127,11 @@ public final class ServerLink {
 			}
 			ScreenRegistry screens = ScreenRegistry.INSTANCE;
 			switch (kind) {
-				case Protocol.S_PONG -> clock.addSample(in.readLong(), in.readLong(), receivedAt);
+				case Protocol.S_PONG -> {
+					long sentAt = in.readLong();
+					clock.addSample(sentAt, in.readLong(), receivedAt);
+					DownloadPacing.INSTANCE.samplePing(receivedAt - sentAt, receivedAt);
+				}
 				case Protocol.S_RELAY -> relay(in.readInt(), Wire.readString(in));
 				case Protocol.S_RESET -> screens.clear();
 				case Protocol.S_MENU -> {
@@ -144,6 +149,15 @@ public final class ServerLink {
 				case Protocol.S_MEDIA_CLEAR -> screens.clearMedia(Wire.readUuid(in), in.readInt());
 				case Protocol.S_TIMELINE -> screens.timeline(Wire.readUuid(in), in.readInt(), Phase.of(in.readByte()),
 						Timeline.read(in));
+				case Protocol.S_QUEUE -> {
+					UUID id = Wire.readUuid(in);
+					int count = Math.clamp(in.readInt(), 0, 100);
+					List<String> queue = new ArrayList<>(count);
+					for (int i = 0; i < count; i++) {
+						queue.add(Wire.readString(in));
+					}
+					screens.queue(id, List.copyOf(queue));
+				}
 				case Protocol.S_STATUS -> screens.status(Wire.readUuid(in), ScreenStatus.of(in.readByte()),
 						in.readFloat());
 				case Protocol.S_VIEWERS -> {
@@ -267,6 +281,7 @@ public final class ServerLink {
 		probesSent = 0;
 		hellos = 0;
 		clock.reset();
+		DownloadPacing.INSTANCE.reset();
 		ScreenRegistry.INSTANCE.clear();
 	}
 

@@ -6,7 +6,9 @@
 	"client": [
 		"LevelRendererMixin",
 		"MinecraftMixin",
-		"MouseHandlerMixin"
+		"MouseHandlerMixin",
+		"SoundEngineMixin",
+		"LightmapMixin"
 	],
 	"injectors": {
 		"defaultRequire": 1

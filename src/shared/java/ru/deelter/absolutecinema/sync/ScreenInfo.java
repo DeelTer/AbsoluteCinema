@@ -16,10 +16,11 @@ import java.util.UUID;
  * @param hearRadius blocks at which the sound fades to nothing
  * @param locked     only admins may change what it plays
  * @param mirrorOf   shows what another screen shows (a billboard's back), {@code null} for a screen of its own
+ * @param goneAtNanos server clock time at which a player's screen goes away because its owner left, 0 if not
  */
 public record ScreenInfo(UUID id, String name, double x, double y, double z, float yaw, float pitch,
                          float width, float height, float curve, float volume, int hearRadius, UUID owner,
-                         String ownerName, boolean locked, UUID mirrorOf) {
+                         String ownerName, boolean locked, UUID mirrorOf, long goneAtNanos) {
 
 	public static final float MIN_SIZE = 0.25F;
 	public static final float MAX_SIZE = 64F;
@@ -31,7 +32,7 @@ public record ScreenInfo(UUID id, String name, double x, double y, double z, flo
 
 	public ScreenInfo withPose(double x, double y, double z, float yaw, float pitch, float width, float height) {
 		return new ScreenInfo(id, name, x, y, z, yaw, pitch, width, height, curve, volume, hearRadius, owner,
-				ownerName, locked, mirrorOf);
+				ownerName, locked, mirrorOf, goneAtNanos);
 	}
 
 	public void write(DataOutput out) throws IOException {
@@ -57,6 +58,7 @@ public record ScreenInfo(UUID id, String name, double x, double y, double z, flo
 		if (mirrorOf != null) {
 			Wire.writeUuid(out, mirrorOf);
 		}
+		out.writeLong(goneAtNanos);
 	}
 
 	public static ScreenInfo read(DataInput in) throws IOException {
@@ -80,12 +82,13 @@ public record ScreenInfo(UUID id, String name, double x, double y, double z, flo
 			ownerName = Wire.readString(in);
 		}
 		UUID mirrorOf = in.readBoolean() ? Wire.readUuid(in) : null;
+		long goneAtNanos = in.readLong();
 		if (!Wire.finite(x, y, z, yaw, pitch, width, height, curve, volume)) {
 			throw new IOException("Screen with a non-finite number");
 		}
 		return new ScreenInfo(id, name, x, y, z, yaw, pitch, clampSize(width), clampSize(height), clampCurve(curve),
 				Math.clamp(volume, 0F, 2F), Math.clamp(radius, 1, 512), owner, ownerName, locked,
-				id.equals(mirrorOf) ? null : mirrorOf);
+				id.equals(mirrorOf) ? null : mirrorOf, Math.max(0, goneAtNanos));
 	}
 
 	public static float clampSize(float size) {

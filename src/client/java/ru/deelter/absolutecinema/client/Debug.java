@@ -14,7 +14,7 @@ public final class Debug {
 	}
 
 	public static boolean on() {
-		return ClientConfig.get().debug;
+		return net.fabricmc.loader.api.FabricLoader.getInstance().isModLoaded("absolutecinema") && ClientConfig.get().debug;
 	}
 
 	public static void log(String message, Object... arguments) {
