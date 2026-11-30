@@ -41,6 +41,8 @@ public final class ClientConfig {
 	public int immersion = 0;
 	/** Light around a playing screen that follows the sound: off, glow, or glow and a small bounce. */
 	public AudioGlow audioGlow = AudioGlow.GLOW;
+	/** The view narrows a little on the beat of a screen you hear. Off by default: it can make people dizzy. */
+	public boolean beatZoom = false;
 
 	public enum AudioGlow {
 		OFF, GLOW, PULSE;

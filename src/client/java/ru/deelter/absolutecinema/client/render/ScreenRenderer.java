@@ -217,6 +217,18 @@ public final class ScreenRenderer {
 	                         float w, float h) {
 		long now = System.nanoTime();
 		float level = glowLevel(own, shown, now);
+		// a screen you hear and look at may zoom the view on its beat
+		var player = Minecraft.getInstance().player;
+		if (player != null) {
+			net.minecraft.world.phys.Vec3 eye = player.getEyePosition();
+			net.minecraft.world.phys.Vec3 toScreen = own.center().subtract(eye);
+			double distance = toScreen.length();
+			boolean lookedAt = distance > 0.01
+					&& toScreen.scale(1 / distance).dot(player.getViewVector(1F)) > 0.82; // within about 35 degrees
+			if (lookedAt && distance <= own.info.hearRadius()) {
+				ru.deelter.absolutecinema.client.Immersion.offerBeat(own.beat);
+			}
+		}
 		if (ClientConfig.get().audioGlow == ClientConfig.AudioGlow.OFF || level < 0.02F) {
 			return;
 		}

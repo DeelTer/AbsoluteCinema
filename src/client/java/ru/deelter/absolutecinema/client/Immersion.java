@@ -36,6 +36,43 @@ public final class Immersion {
 		}
 	}
 
+	/** The strongest beat of a screen heard this frame; the camera takes it for its zoom. */
+	private static float beatSeen;
+
+	public static void offerBeat(float beat) {
+		beatSeen = Math.max(beatSeen, beat);
+	}
+
+	/**
+	 * How much narrower the view is this frame: up to 1.5 % on a beat, scaled by the game's own FOV effects
+	 * setting, never in VR (a changing view in a headset makes people sick).
+	 */
+	public static float zoom(double fovEffects) {
+		float beat = beatSeen;
+		beatSeen = 0F;
+		if (!ClientConfig.get().beatZoom || beat <= 0F || fovEffects <= 0 || inVr()) {
+			return 0F;
+		}
+		return beat * 0.015F * (float) fovEffects;
+	}
+
+	private static Boolean vrKnown;
+
+	/** Vivecraft running in a headset: then no zoom. If it can't be told, assume VR. */
+	private static boolean inVr() {
+		if (vrKnown == null) {
+			vrKnown = net.fabricmc.loader.api.FabricLoader.getInstance().isModLoaded("vivecraft");
+		}
+		if (!vrKnown) {
+			return false;
+		}
+		try {
+			return Class.forName("org.vivecraft.client_vr.VRState").getField("vrRunning").getBoolean(null);
+		} catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
+			return true;
+		}
+	}
+
 	public static float darkness() {
 		return level * MAX_DARKNESS;
 	}

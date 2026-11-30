@@ -244,8 +244,15 @@ public final class CinemaMenu extends Screen {
 					config.audioGlow = config.audioGlow.next();
 					config.save();
 					rebuildIn = 1;
-				}).bounds(left, y, WIDTH, 20)
+				}).bounds(left, y, half, 20)
 				.tooltip(Tooltip.create(Component.translatable("absolutecinema.menu.glow_tip"))).build());
+		addRenderableWidget(Button.builder(Component.translatable(config.beatZoom
+						? "absolutecinema.menu.beat_zoom_on" : "absolutecinema.menu.beat_zoom_off"), b -> {
+					config.beatZoom = !config.beatZoom;
+					config.save();
+					rebuildIn = 1;
+				}).bounds(left + half + 4, y, half, 20)
+				.tooltip(Tooltip.create(Component.translatable("absolutecinema.menu.beat_zoom_tip"))).build());
 
 		y += ROW;
 		if (target.info.personal() && !own() && target.info.goneAtNanos() > 0 && link.rights().ownScreens()) {

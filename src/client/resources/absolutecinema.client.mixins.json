@@ -10,7 +10,8 @@
 		"SoundEngineMixin",
 		"LightmapMixin",
 		"SkyMixin",
-		"FogMixin"
+		"FogMixin",
+		"CameraFovMixin"
 	],
 	"injectors": {
 		"defaultRequire": 1
