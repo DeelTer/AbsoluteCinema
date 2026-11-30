@@ -104,5 +104,7 @@
   "absolutecinema.config.see_through": "Экран сквозь блоки",
   "absolutecinema.config.see_through.tip": "Экран, частично вошедший в блоки, рисуется сквозь них",
   "absolutecinema.config.timeline_in_world": "Шкала под экраном",
-  "absolutecinema.config.timeline_in_world.tip": "Время и головы зрителей под каждым экраном в мире. Выкл: над хотбаром"
+  "absolutecinema.config.timeline_in_world.tip": "Время и головы зрителей под каждым экраном в мире. Выкл: над хотбаром",
+  "absolutecinema.command.debug_on": "Отладка включена: подробности в logs/latest.log, строки с [cinema-debug]",
+  "absolutecinema.command.debug_off": "Отладка выключена"
 }

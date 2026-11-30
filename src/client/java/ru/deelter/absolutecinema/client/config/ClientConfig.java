@@ -43,6 +43,8 @@ public final class ClientConfig {
 	/** Layout of this file; older ones are brought up to date on load. */
 	public int version = 2;
 	// files without "version" are from 1.0.0 and get migrated on load
+	/** Detailed logs of downloads, FFmpeg and sync in latest.log, tagged [cinema-debug]. */
+	public boolean debug = false;
 	/** Draw a screen through the blocks it partly stands in. Off: blocks hide it like anything else. */
 	public boolean seeThroughBlocks = false;
 	/** Names over screens with nothing on them. */

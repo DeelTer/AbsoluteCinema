@@ -104,5 +104,7 @@
   "absolutecinema.config.see_through": "Screens through blocks",
   "absolutecinema.config.see_through.tip": "A screen partly inside blocks is drawn through them",
   "absolutecinema.config.timeline_in_world": "Timeline under the screen",
-  "absolutecinema.config.timeline_in_world.tip": "Time and viewers' heads under each screen in the world. Off: above the hotbar"
+  "absolutecinema.config.timeline_in_world.tip": "Time and viewers' heads under each screen in the world. Off: above the hotbar",
+  "absolutecinema.command.debug_on": "Debug on: details in logs/latest.log, lines with [cinema-debug]",
+  "absolutecinema.command.debug_off": "Debug off"
 }

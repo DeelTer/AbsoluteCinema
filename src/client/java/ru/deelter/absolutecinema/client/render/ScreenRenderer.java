@@ -333,14 +333,33 @@ public final class ScreenRenderer {
 			quad(output, pose, white, -w, centerY - thick / 2F, -w + 2 * w * share, centerY + thick / 2F, LIFT * 2,
 					ACCENT, false);
 			java.util.UUID self = mc.player.getUUID();
+			// heads that would cover each other stack up in rows; each gets its own depth so none flicker
+			float selfX = -w + 2 * w * share;
+			java.util.List<float[]> placed = new java.util.ArrayList<>();
+			placed.add(new float[]{selfX, 0});
+			int layer = 1;
 			for (ClientScreen.Viewer viewer : screen.viewers) {
-				if (!viewer.player().equals(self)) {
-					boolean late = own - viewer.positionNanos() > 2_000_000_000L && screen.phase == Phase.PLAYING;
-					face(output, pose, viewer.player(), -w + 2 * w * Math.clamp((float) viewer.positionNanos() / duration,
-							0F, 1F), centerY, head, late ? ERROR : 0, !viewer.ready());
+				if (viewer.player().equals(self)) {
+					continue;
 				}
+				float x = -w + 2 * w * Math.clamp((float) viewer.positionNanos() / duration, 0F, 1F);
+				int row = 0;
+				for (boolean taken = true; taken && row < 6; ) {
+					taken = false;
+					for (float[] other : placed) {
+						if (other[1] == row && Math.abs(other[0] - x) < head * 1.1F) {
+							taken = true;
+							row++;
+							break;
+						}
+					}
+				}
+				placed.add(new float[]{x, row});
+				boolean late = own - viewer.positionNanos() > 2_000_000_000L && screen.phase == Phase.PLAYING;
+				face(output, pose, viewer.player(), x, centerY - row * head * 1.2F, head, late ? ERROR : 0,
+						!viewer.ready(), layer++);
 			}
-			face(output, pose, self, -w + 2 * w * share, centerY, head * 1.15F, ACCENT, false);
+			face(output, pose, self, selfX, centerY, head * 1.15F, ACCENT, false, layer);
 			textLeftAligned(output, pose, font, time(own) + " / " + time(duration), -w, textY, textSize, TEXT, w);
 		}
 		if (config.screenLabels) {
@@ -355,7 +374,8 @@ public final class ScreenRenderer {
 
 	/** A player's face from their skin, with an outline of {@code ring} if not 0, dimmed while they download. */
 	private static void face(SubmitNodeCollector output, PoseStack pose, java.util.UUID player, float x, float y,
-	                         float size, int ring, boolean dim) {
+	                         float size, int ring, boolean dim, int layer) {
+		float base = layer * LIFT * 3;
 		Minecraft mc = Minecraft.getInstance();
 		var info = mc.getConnection() == null ? null : mc.getConnection().getPlayerInfo(player);
 		if (info == null) {
@@ -365,13 +385,13 @@ public final class ScreenRenderer {
 		float half = size / 2F;
 		if (ring != 0) {
 			float r = size * 0.12F;
-			quad(output, pose, white, x - half - r, y - half - r, x + half + r, y + half + r, LIFT * 3, ring, false);
+			quad(output, pose, white, x - half - r, y - half - r, x + half + r, y + half + r, base + LIFT * 3, ring, false);
 		}
 		int tint = dim ? 0xFF707070 : 0xFFFFFFFF;
 		// the face is 8..16 of the 64 wide skin, the hat layer 40..48 over it
-		uvQuad(output, pose, skin, x - half, y - half, x + half, y + half, LIFT * 4, 8F / 64, 8F / 64, 16F / 64,
+		uvQuad(output, pose, skin, x - half, y - half, x + half, y + half, base + LIFT * 4, 8F / 64, 8F / 64, 16F / 64,
 				16F / 64, tint);
-		uvQuad(output, pose, skin, x - half * 1.08F, y - half * 1.08F, x + half * 1.08F, y + half * 1.08F, LIFT * 5,
+		uvQuad(output, pose, skin, x - half * 1.08F, y - half * 1.08F, x + half * 1.08F, y + half * 1.08F, base + LIFT * 5,
 				40F / 64, 8F / 64, 48F / 64, 16F / 64, tint);
 	}
 

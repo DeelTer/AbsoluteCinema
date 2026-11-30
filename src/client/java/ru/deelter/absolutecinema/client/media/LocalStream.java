@@ -3,6 +3,7 @@ package ru.deelter.absolutecinema.client.media;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 import ru.deelter.absolutecinema.AbsoluteCinema;
+import ru.deelter.absolutecinema.client.Debug;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -31,6 +32,8 @@ final class LocalStream {
 	/** Further ahead than this (about 40 s of a capped video) is fetched from the relay instead of waited for. */
 	static final long WAIT_AHEAD = 4L << 20;
 	private static final long STALL_NANOS = 60_000_000_000L;
+	/** Waiting this long for the download is enough: the relay serves the range at once. */
+	private static final long SWITCH_NANOS = 3_000_000_000L;
 
 	private final MediaCache cache;
 	private HttpServer server;
@@ -93,13 +96,17 @@ final class LocalStream {
 			exchange.getResponseHeaders().set("Accept-Ranges", "bytes");
 			long length = end - start + 1;
 			exchange.sendResponseHeaders(range == null ? 200 : 206, length);
-			if (!download.complete && start > download.downloaded + WAIT_AHEAD) {
+			boolean remote = !download.complete && (start > download.downloaded + WAIT_AHEAD || download.playheadOutOfReach());
+			Debug.log("stream {} bytes {}-{} of {}: {} (downloaded {})", download.id, start, end, total,
+					remote ? "from the relay" : "from disk", download.downloaded);
+			if (remote) {
 				fromRelay(download, start, end, exchange.getResponseBody());
 			} else {
 				fromDisk(download, start, end, exchange.getResponseBody());
 			}
 		} catch (IOException e) {
 			// FFmpeg closed the connection, usually for a seek
+			Debug.log("stream request ended: {}", e.getMessage());
 		}
 	}
 
@@ -122,6 +129,15 @@ final class LocalStream {
 				long available = download.complete ? download.total : download.downloaded;
 				if (position >= available) {
 					if (download.cancelled || System.nanoTime() - lastProgress > STALL_NANOS) {
+						Debug.log("stream {} gave up waiting at byte {}", download.id, position);
+						return;
+					}
+					// the download is not coming here (a late joiner far into the film, or it stalled): take the
+					// rest from the relay instead of waiting for bytes that may never arrive
+					if (download.playheadOutOfReach() || System.nanoTime() - lastProgress > SWITCH_NANOS) {
+						Debug.log("stream {} switches to the relay at byte {} (downloaded {}, out of reach {})",
+								download.id, position, available, download.playheadOutOfReach());
+						fromRelay(download, position, end, out);
 						return;
 					}
 					sleep(20);

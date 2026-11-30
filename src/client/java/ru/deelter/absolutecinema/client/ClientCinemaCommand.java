@@ -66,6 +66,13 @@ final class ClientCinemaCommand {
 							? "absolutecinema.command.others_on" : "absolutecinema.command.others_off"));
 					return 1;
 				}))
+				.then(ClientCommands.literal("debug").executes(c -> {
+					ClientConfig.get().debug = !ClientConfig.get().debug;
+					ClientConfig.get().save();
+					c.getSource().sendFeedback(Component.translatable(ClientConfig.get().debug
+							? "absolutecinema.command.debug_on" : "absolutecinema.command.debug_off"));
+					return 1;
+				}))
 				.then(ClientCommands.literal("playback").executes(c -> {
 					ClientConfig.get().playback = !ClientConfig.get().playback;
 					ClientConfig.get().save();

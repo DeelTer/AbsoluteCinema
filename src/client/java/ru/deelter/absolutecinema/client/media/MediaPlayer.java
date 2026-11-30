@@ -115,6 +115,21 @@ public final class MediaPlayer implements AutoCloseable {
 			return;
 		}
 		long local = position();
+		// watchdog: playing, but the position stood still for a while (decoder stuck waiting for bytes)
+		if (!paused && !this.paused && !ended()) {
+			if (local != stallPosition) {
+				stallPosition = local;
+				stallSince = now;
+			} else if (now - stallSince > STALL_NANOS) {
+				ru.deelter.absolutecinema.client.Debug.log("player stuck at {} ms for {} s, restarting at {} ms",
+						local / 1_000_000, (now - stallSince) / 1_000_000_000L, target / 1_000_000);
+				stallSince = now;
+				restart(target + lead, false, 0);
+				return;
+			}
+		} else {
+			stallSince = now;
+		}
 		if (measureLanding && !paused) {
 			measureLanding = false;
 			long late = target - local;
@@ -127,6 +142,8 @@ public final class MediaPlayer implements AutoCloseable {
 		}
 		switch (action) {
 			case DriftCorrector.Seek seek -> {
+				ru.deelter.absolutecinema.client.Debug.log("drift {} ms: seeking to {} ms", (local - target) / 1_000_000,
+						seek.positionNanos() / 1_000_000);
 				countSeek(now);
 				restart(paused ? seek.positionNanos() : seek.positionNanos() + lead, paused, 0);
 			}
@@ -155,6 +172,9 @@ public final class MediaPlayer implements AutoCloseable {
 	}
 
 	private static final double MAX_CATCH_UP = 0.08;
+	private static final long STALL_NANOS = 8_000_000_000L;
+	private long stallPosition = -1;
+	private long stallSince;
 	private static final int STORM_SEEKS = 3;
 	private static final long STORM_WINDOW = 30_000_000_000L;
 	private static final long STORM_PAUSE = 20_000_000_000L;
@@ -182,6 +202,8 @@ public final class MediaPlayer implements AutoCloseable {
 	}
 
 	private void restart(long position, boolean paused, long playAtLocal) {
+		ru.deelter.absolutecinema.client.Debug.log("player restart at {} ms, paused {}, input {}", position / 1_000_000,
+				paused, download.input());
 		closeDecoders();
 		long start = live ? -1 : durationNanos > 0 ? Math.clamp(position, 0, Math.max(0, durationNanos - 200_000_000L))
 				: Math.max(0, position);

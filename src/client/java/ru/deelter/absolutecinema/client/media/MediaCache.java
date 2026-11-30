@@ -2,6 +2,7 @@ package ru.deelter.absolutecinema.client.media;
 
 import net.fabricmc.loader.api.FabricLoader;
 import ru.deelter.absolutecinema.AbsoluteCinema;
+import ru.deelter.absolutecinema.client.Debug;
 import ru.deelter.absolutecinema.client.config.ClientConfig;
 
 import java.io.IOException;
@@ -72,6 +73,8 @@ public final class MediaCache {
 		volatile long lastUsedNanos = System.nanoTime();
 		/** Where playback is or will be, media nanoseconds; -1 before anyone knows. Downloads stay near it. */
 		volatile long playheadNanos = -1;
+		/** Why the download waits, for the debug log: logged once per change. */
+		volatile String pausedWhy;
 		/** Screens using it: when it drops to zero the download stops. */
 		final AtomicInteger users = new AtomicInteger();
 		/** A live stream: never downloaded, always read from the relay. */
@@ -184,6 +187,7 @@ public final class MediaCache {
 			} else {
 				executor.execute(() -> run(fresh));
 			}
+			Debug.log("download {} for {}: {}", fresh.id, uri, fresh.complete ? "already on disk" : "starting");
 			return fresh;
 		});
 		download.users.incrementAndGet();
@@ -241,15 +245,24 @@ public final class MediaCache {
 			while (!download.complete && !download.cancelled && failures < 6) {
 				if (download.total > 0 && (download.downloaded >= download.allowedBytes() || download.playheadOutOfReach())) {
 					// far enough ahead, or nothing useful to fetch from here: wait without holding a connection
+					String why = download.playheadOutOfReach() ? "playback is far ahead, the relay serves it"
+							: "far enough ahead of playback";
+					if (!why.equals(download.pausedWhy)) {
+						download.pausedWhy = why;
+						Debug.log("download {} waits at {} of {} bytes: {}", download.id, download.downloaded,
+								download.total, why);
+					}
 					Thread.sleep(500);
 					continue;
 				}
+				download.pausedWhy = null;
 				long before = download.downloaded;
 				try {
 					fetch(download);
 				} catch (IOException e) {
 					download.error = e.getMessage();
 					failures = download.downloaded > before ? 1 : failures + 1;
+					Debug.log("download {} failed ({} in a row): {}", download.id, failures, e.getMessage());
 					Thread.sleep(1000L << Math.min(failures, 4));
 					continue;
 				}
@@ -298,6 +311,8 @@ public final class MediaCache {
 			}
 			download.downloaded = have;
 			long rate = rate(download);
+			Debug.log("download {} fetching from byte {} of {} at up to {} KB/s", download.id, have, download.total,
+					rate >> 10);
 			long windowStart = System.nanoTime();
 			long windowBytes = 0;
 			try (InputStream in = connection.getInputStream();
@@ -334,6 +349,7 @@ public final class MediaCache {
 				throw new IOException("download cut short");
 			}
 			download.complete = true;
+			Debug.log("download {} complete, {} bytes", download.id, download.total);
 			moveFinished(download);
 		} finally {
 			connection.disconnect();
