@@ -100,6 +100,8 @@ public final class CinemaCommand {
 				.then(Commands.literal("link").then(Arguments.screen(plugin)
 						.then(Arguments.screen(plugin, "main").executes(this::link))))
 				.then(Commands.literal("unlink").then(Arguments.screen(plugin).executes(this::unlink)))
+				.then(Commands.literal("guard").then(Arguments.screen(plugin)
+						.then(Commands.argument("guarded", BoolArgumentType.bool()).executes(this::guard))))
 				.then(Commands.literal("list").executes(this::list))
 				.then(Commands.literal("tp").then(Arguments.screen(plugin).executes(this::teleport)))
 				.then(Commands.literal("move").then(Arguments.screen(plugin).executes(this::move)))
@@ -216,7 +218,9 @@ public final class CinemaCommand {
 			feedback.send(player, "no-target-block");
 			return 0;
 		}
-		screens().createFixed(name, placement.center(), placement.yaw(), 0F, width, height, 0F);
+		CinemaScreen created = screens().createFixed(name, placement.center(), placement.yaw(), 0F, width, height, 0F);
+		// a screen placed by command stays until removed by command: the menu can't remove it
+		screens().setGuarded(created, true);
 		feedback.send(player, "screen-created", "name", name, "width", fmt(width), "height", fmt(height));
 		return Command.SINGLE_SUCCESS;
 	}
@@ -414,6 +418,18 @@ public final class CinemaCommand {
 			return 0;
 		}
 		feedback.send(sender, "linked", "name", mirror.getName(), "main", screens().controlled(mirror).getName());
+		return Command.SINGLE_SUCCESS;
+	}
+
+	private int guard(CommandContext<CommandSourceStack> context) {
+		CinemaScreen screen = screen(context);
+		if (screen == null) {
+			return 0;
+		}
+		boolean guarded = BoolArgumentType.getBool(context, "guarded");
+		screens().setGuarded(screen, guarded);
+		feedback.send(context.getSource().getSender(), guarded ? "screen-guarded-on" : "screen-guarded-off",
+				"name", screen.getName());
 		return Command.SINGLE_SUCCESS;
 	}
 

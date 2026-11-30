@@ -54,6 +54,8 @@ public final class CinemaScreen {
 	private boolean locked;
 	/** The screen this one mirrors, {@code null} if it plays on its own. */
 	private UUID mirrorOf;
+	/** Made with /cinema screen create: removed only by that command's twin, never from the menu. */
+	private boolean guarded;
 	/** Server clock time at which this player's screen goes away, its owner gone; 0 while they are here. */
 	private long goneAtNanos;
 	/** Finished items go back to the end of the queue: a playlist that never ends. */

@@ -137,6 +137,18 @@ public final class PaperGameTest implements FabricClientGameTest {
 				throw new AssertionError("an old hello broke the link");
 			}
 
+			step("a screen placed by command can't be removed from the menu");
+			context.runOnClient(mc -> AbsoluteCinemaClient.link().send(Protocol.C_CONTROL, out -> {
+				Wire.writeUuid(out, screen.id());
+				out.writeByte(Protocol.ACTION_REMOVE);
+				out.writeLong(0);
+			}));
+			context.waitTicks(SECOND);
+			if (ScreenRegistry.INSTANCE.get(screen.id()) == null) {
+				throw new AssertionError("the menu removed a screen placed by command");
+			}
+			log("still there after a remove from the menu");
+
 			step("remove both");
 			command(context, "cinema screen remove e2e");
 			context.runOnClient(mc -> AbsoluteCinemaClient.link().send(Protocol.C_CONTROL, out -> {

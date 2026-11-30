@@ -172,6 +172,7 @@ public final class ScreenManager {
 				screen.setLoop(row.loop());
 				screen.setLocked(row.locked());
 				screen.setRepeatQueue(row.repeatQueue());
+				screen.setGuarded(row.guarded());
 				if (row.mirrorOf() != null && !row.mirrorOf().isBlank()) {
 					try {
 						screen.setMirrorOf(UUID.fromString(row.mirrorOf()));
@@ -257,7 +258,7 @@ public final class ScreenManager {
 				screen.getMedia() == null ? null : screen.getMedia().key(),
 				screen.getMedia() == null ? 0 : screen.positionNanos(now) / 1_000_000L,
 				String.join("\n", screen.getQueue()), screen.isLocked(), screen.isRepeatQueue(),
-				screen.getMirrorOf() == null ? null : screen.getMirrorOf().toString()));
+				screen.getMirrorOf() == null ? null : screen.getMirrorOf().toString(), screen.isGuarded()));
 	}
 
 	public void saveAll() {
@@ -666,7 +667,10 @@ public final class ScreenManager {
 			case Protocol.ACTION_LOOP_ON -> setLoop(screen, true);
 			case Protocol.ACTION_LOOP_OFF -> setLoop(screen, false);
 			case Protocol.ACTION_REMOVE -> {
-				if (screen.personal() || player.hasPermission("absolutecinema.admin")) {
+				if (screen.isGuarded()) {
+					// placed by command: taken away by command, so a stray click in the menu can't lose it
+					tell(player, "screen-guarded", "name", screen.getName());
+				} else if (screen.personal() || player.hasPermission("absolutecinema.admin")) {
 					remove(screen);
 					tell(player, screen.personal() ? "window-closed" : "screen-removed", "name", screen.getName());
 				}
@@ -1185,6 +1189,11 @@ public final class ScreenManager {
 		mirror.setMirrorOf(root.getId());
 		changed(mirror);
 		return true;
+	}
+
+	public void setGuarded(CinemaScreen screen, boolean guarded) {
+		screen.setGuarded(guarded);
+		save(screen);
 	}
 
 	public void unlink(CinemaScreen mirror) {
