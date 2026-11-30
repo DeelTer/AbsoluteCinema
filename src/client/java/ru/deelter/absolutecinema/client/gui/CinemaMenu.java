@@ -91,17 +91,17 @@ public final class CinemaMenu extends Screen {
 		boolean media = target.media != null;
 		ScreenRegistry registry = ScreenRegistry.INSTANCE;
 
-		linkBox = new EditBox(font, left, y, WIDTH - 104, 20, Component.translatable("absolutecinema.menu.link"));
+		linkBox = new EditBox(font, left, y, WIDTH - 124, 20, Component.translatable("absolutecinema.menu.link"));
 		linkBox.setMaxLength(2000);
 		linkBox.setHint(Component.translatable("absolutecinema.menu.link_hint"));
 		linkBox.active = shared;
 		addRenderableWidget(linkBox);
 		addRenderableWidget(Button.builder(Component.translatable("absolutecinema.menu.open"), b -> play(false))
-				.bounds(left + WIDTH - 100, y, 48, 20)
+				.bounds(left + WIDTH - 120, y, 58, 20)
 				.tooltip(Tooltip.create(Component.translatable(control ? "absolutecinema.menu.open_tip"
 						: "absolutecinema.menu.vote_tip"))).build()).active = shared;
 		addRenderableWidget(Button.builder(Component.translatable("absolutecinema.menu.queue"), b -> play(true))
-				.bounds(left + WIDTH - 48, y, 48, 20)
+				.bounds(left + WIDTH - 58, y, 58, 20)
 				.tooltip(Tooltip.create(Component.translatable("absolutecinema.menu.queue_tip"))).build())
 				.active = shared && media;
 
@@ -326,7 +326,7 @@ public final class CinemaMenu extends Screen {
 		graphics.text(font, Component.translatable("absolutecinema.menu.queue_title"), queueX, queueY - 24, ACCENT);
 		String now = target.media == null ? "" : "▶ " + target.media.title();
 		if (!now.isEmpty()) {
-			graphics.text(font, Component.literal(font.plainSubstrByWidth(now, QUEUE_WIDTH)), queueX, queueY - 12,
+			graphics.text(font, Component.literal(fit(now, QUEUE_WIDTH)), queueX, queueY - 12,
 					TEXT);
 		}
 		if (queue.isEmpty()) {
@@ -336,7 +336,7 @@ public final class CinemaMenu extends Screen {
 		int textWidth = QUEUE_WIDTH - 52;
 		for (int i = 0; i < Math.min(queue.size(), QUEUE_ROWS); i++) {
 			String label = (i + 1) + ". " + queue.get(i);
-			graphics.text(font, Component.literal(font.plainSubstrByWidth(label, textWidth)), queueX,
+			graphics.text(font, Component.literal(fit(label, textWidth)), queueX,
 					queueY + i * QUEUE_ROW + 6, 0xFFFFFFFF);
 		}
 		int total = Math.max(target.queueTotal, queue.size());
@@ -515,7 +515,15 @@ public final class CinemaMenu extends Screen {
 		String playing = target.media == null ? "" : (target.media.live() ? "● " : "") + target.media.title()
 				+ (target.media.artist().isBlank() ? "" : " — " + target.media.artist());
 		graphics.centeredText(font, playing.isEmpty() ? owner
-				: Component.literal(font.plainSubstrByWidth(playing, WIDTH)), width / 2, top + 12, TEXT);
+				: Component.literal(fit(playing, WIDTH - 20)), width / 2, top + 12, TEXT);
+	}
+
+	/** Cut to {@code pixels} wide with an ellipsis: long titles, wide CJK glyphs, whatever a video is called. */
+	private String fit(String text, int pixels) {
+		if (font.width(text) <= pixels) {
+			return text;
+		}
+		return font.plainSubstrByWidth(text, pixels - font.width("…")).stripTrailing() + "…";
 	}
 
 	/** Everything the buttons show: when it changes, the menu is rebuilt with the new state. */

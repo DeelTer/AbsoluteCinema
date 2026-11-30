@@ -40,7 +40,7 @@ public final class ClientConfig {
 	/** 0..100: while a screen plays near you, how much darker the world and quieter the game get. 0 = off. */
 	public int immersion = 0;
 	/** Volume of single screens, percent by screen id; a friend's loud screen can be turned down alone. */
-	public java.util.Map<String, Integer> screenVolumes = new java.util.HashMap<>();
+	public java.util.Map<String, Integer> screenVolumes = new java.util.LinkedHashMap<>();
 	/** Sound comes from the screen's place instead of from everywhere. */
 	public boolean spatialAudio = true;
 	public TimelineMode timeline = TimelineMode.LOOKING;
@@ -152,10 +152,16 @@ public final class ClientConfig {
 		playDistance = Math.clamp(playDistance, 8, 256);
 		preloadDistance = Math.clamp(preloadDistance, 8, 256);
 		immersion = Math.clamp(immersion, 0, 100);
-		if (screenVolumes == null) {
-			screenVolumes = new java.util.HashMap<>();
-		}
+		screenVolumes = screenVolumes == null ? new java.util.LinkedHashMap<>()
+				: new java.util.LinkedHashMap<>(screenVolumes);
 		screenVolumes.replaceAll((id, percent) -> Math.clamp(percent, 0, 200));
+		// personal screens get a new id each time: keep the file from growing without end
+		if (screenVolumes.size() > 200) {
+			var keep = new java.util.LinkedHashMap<String, Integer>();
+			screenVolumes.entrySet().stream().skip(screenVolumes.size() - 200L)
+					.forEach(entry -> keep.put(entry.getKey(), entry.getValue()));
+			screenVolumes = keep;
+		}
 		readySeconds = Math.clamp(readySeconds, 1, 120);
 		cacheMb = Math.clamp(cacheMb, 256, 65536);
 		cacheKeepMinutes = Math.clamp(cacheKeepMinutes, 1, 10080);

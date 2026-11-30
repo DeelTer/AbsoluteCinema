@@ -910,6 +910,7 @@ public final class ScreenManager {
 		poseTokens.remove(player.getUniqueId());
 		lastCreate.remove(player.getUniqueId());
 		lastProposal.remove(player.getUniqueId());
+		lastResync.remove(player.getUniqueId());
 		importing.remove(player.getUniqueId());
 		for (CinemaScreen screen : screens.values()) {
 			screen.getViewers().remove(player.getUniqueId());

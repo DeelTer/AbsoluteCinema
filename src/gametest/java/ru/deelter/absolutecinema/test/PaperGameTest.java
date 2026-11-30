@@ -107,6 +107,14 @@ public final class PaperGameTest implements FabricClientGameTest {
 			command(context, "cinema resume e2e");
 			context.waitFor(mc -> screen.phase == Phase.PLAYING, 10 * SECOND);
 
+			step("menu");
+			context.runOnClient(mc -> mc.gui.setScreen(new ru.deelter.absolutecinema.client.gui.CinemaMenu(
+					AbsoluteCinemaClient.link(), screen)));
+			context.waitTicks(10);
+			context.takeScreenshot("cinema-menu");
+			context.runOnClient(mc -> mc.gui.setScreen(null));
+			context.waitTicks(5);
+
 			step("seek to 0:12");
 			command(context, "cinema seek e2e 12");
 			context.waitFor(mc -> Math.abs(screen.player().position() - 12_500_000_000L) < 1_500_000_000L, 20 * SECOND);
