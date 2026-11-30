@@ -777,9 +777,13 @@ public final class ScreenManager {
 		if (youtubePlaylist(input)) {
 			lastImport.put(player.getUniqueId(), now);
 			tell(player, "playlist-loading");
+			// playing it now replaces whatever loads: a later choice (or another owner's) must win over this one
+			boolean playNow = !queue || screen.getMedia() == null;
+			long ticket = playNow ? screen.nextTicket() : screen.getLoadTicket();
 			importer.playlist(input.strip(), 100).whenComplete((found, error) -> Bukkit.getScheduler().runTask(plugin,
 					() -> {
-						if (!screens.containsKey(screen.getId())) {
+						if (!screens.containsKey(screen.getId()) || !player.isOnline() || !mayControl(player, screen)
+								|| playNow && screen.getLoadTicket() != ticket) {
 							return;
 						}
 						if (error != null) {
@@ -789,7 +793,7 @@ public final class ScreenManager {
 						}
 						List<String> take = found.subList(0, Math.min(found.size(),
 								Math.max(0, 100 - screen.getQueue().size())));
-						if (!queue || screen.getMedia() == null) {
+						if (playNow) {
 							// play now: the playlist goes in front of what was queued, and its first video starts
 							for (int i = take.size() - 1; i >= 0; i--) {
 								screen.getQueue().addFirst(take.get(i));
@@ -923,18 +927,19 @@ public final class ScreenManager {
 	// tick
 
 	/** Screen id to the generation whose next video was already fetched ahead. */
-	private final Map<UUID, Integer> preloaded = new java.util.HashMap<>();
+	private final Map<UUID, String> preloaded = new java.util.HashMap<>();
 
 	/** Most of the way through: the server fetches the next queued video now, so it starts without a wait. */
 	private void preloadNext(CinemaScreen screen, MediaEntry media, long now) {
 		int percent = plugin.getConfig().getInt("screens.preload-next-percent", 70);
 		String next = screen.getQueue().peekFirst();
 		if (percent <= 0 || percent >= 100 || next == null
-				|| Integer.valueOf(screen.getGeneration()).equals(preloaded.get(screen.getId()))
+				|| (screen.getGeneration() + "|" + next).equals(preloaded.get(screen.getId()))
 				|| screen.positionNanos(now) < media.durationNanos() / 100 * percent) {
 			return;
 		}
-		preloaded.put(screen.getId(), screen.getGeneration());
+		// keyed by what is next: reordering the queue fetches the new next one
+		preloaded.put(screen.getId(), screen.getGeneration() + "|" + next);
 		MediaSource source = MediaSource.parse(next, importer.settings().directLinks());
 		if (source != null && !source.live()) {
 			importer.load(source, null).exceptionally(error -> null);
@@ -1254,6 +1259,12 @@ public final class ScreenManager {
 	/** What each screen's players were last told is queued, to tell them only of changes. */
 	private final Map<UUID, List<String>> queueSent = new java.util.HashMap<>();
 
+	/** Tells the screen's players the queue again, after an edit that no longer matched it. */
+	private void syncQueueNow(CinemaScreen screen) {
+		queueSent.remove(screen.getId());
+		syncQueue(screen);
+	}
+
 	private void syncQueue(CinemaScreen screen) {
 		List<String> now = List.copyOf(screen.getQueue());
 		if (!now.equals(queueSent.get(screen.getId()))) {
@@ -1279,7 +1290,9 @@ public final class ScreenManager {
 		if (source != null) {
 			MediaEntry entry = importer.library().find(source.key());
 			if (entry != null && !entry.title().isBlank()) {
-				return entry.artist().isBlank() ? entry.title() : entry.title() + " — " + entry.artist();
+				String label = entry.artist().isBlank() ? entry.title() : entry.title() + " — " + entry.artist();
+				// short enough to cross the wire whole: edits compare it
+				return label.length() > 200 ? label.substring(0, 200) + "…" : label;
 			}
 		}
 		String label = input.strip().replaceFirst("^https?://(www\\.)?", "");
@@ -1287,13 +1300,15 @@ public final class ScreenManager {
 	}
 
 	/** A player moves or removes something queued on a screen they control. */
-	public void onQueue(Player player, UUID screenId, byte op, int index, int to) {
+	public void onQueue(Player player, UUID screenId, byte op, int index, int to, String expected) {
 		CinemaScreen screen = controlled(screens.get(screenId));
 		if (screen == null || !knows(player, screen) || !mayControl(player, screen)) {
 			return;
 		}
 		List<String> items = new ArrayList<>(screen.getQueue());
-		if (index < 0 || index >= items.size()) {
+		// the list may have moved on since the player saw it: act only on the item they clicked
+		if (index < 0 || index >= items.size() || !queueLabel(items.get(index)).equals(expected)) {
+			syncQueueNow(screen);
 			return;
 		}
 		if (op == Protocol.QUEUE_REMOVE) {

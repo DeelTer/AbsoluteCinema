@@ -94,7 +94,7 @@ public final class ClientRegistry implements PluginMessageListener, Listener {
 						in.readFloat(), Wire.readString(in), readLink(in));
 				case Protocol.C_PLAY -> screens.onPlay(player, Wire.readUuid(in), in.readBoolean(), readLink(in));
 				case Protocol.C_QUEUE -> screens.onQueue(player, Wire.readUuid(in), in.readByte(), in.readInt(),
-						in.readInt());
+						in.readInt(), Wire.readString(in));
 				default -> {
 					// a newer client
 				}

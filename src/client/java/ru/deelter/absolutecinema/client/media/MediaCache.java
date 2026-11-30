@@ -86,7 +86,8 @@ public final class MediaCache {
 			this.file = file;
 			this.id = id;
 			this.durationNanos = durationNanos;
-			this.part = file.resolveSibling(file.getFileName() + ".part");
+			// a part of its own: a download stopped a moment ago may still be closing, and must not touch this one's
+			this.part = file.resolveSibling(file.getFileName() + "." + Long.toHexString(System.nanoTime()) + ".part");
 		}
 
 		public boolean complete() {
@@ -315,6 +316,12 @@ public final class MediaCache {
 				have = 0;
 			} else if (status != 206) {
 				throw new IOException("relay answered HTTP " + status);
+			} else {
+				// appended at the end of the part: the answer must start exactly there, or the file gets a gap
+				String range = connection.getHeaderField("Content-Range");
+				if (range == null || !range.startsWith("bytes " + have + "-")) {
+					throw new IOException("relay answered an unexpected range: " + range);
+				}
 			}
 			long length = connection.getContentLengthLong();
 			download.total = length < 0 ? -1 : have + length;

@@ -28,7 +28,7 @@ public final class Protocol {
 	public static final byte C_CREATE = 0x07;
 	/** Play from the menu: {@code uuid screen, boolean queue, utf source}. */
 	public static final byte C_PLAY = 0x08;
-	/** Edits a screen's queue: {@code uuid screen, byte op (QUEUE_MOVE, QUEUE_REMOVE), int index, int to}. */
+	/** Edits a screen's queue: {@code uuid screen, byte op (QUEUE_MOVE, QUEUE_REMOVE), int index, int to, string label}. */
 	public static final byte C_QUEUE = 0x09;
 
 	// server -> client

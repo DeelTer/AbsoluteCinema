@@ -297,11 +297,14 @@ public final class CinemaMenu extends Screen {
 	}
 
 	private void editQueue(UUID id, byte op, int index, int to) {
+		// the label clicked goes along: the server acts only if that is still what stands there
+		String expected = index < target.queue.size() ? target.queue.get(index) : "";
 		link.send(Protocol.C_QUEUE, out -> {
 			Wire.writeUuid(out, id);
 			out.writeByte(op);
 			out.writeInt(index);
 			out.writeInt(to);
+			Wire.writeString(out, expected);
 		});
 	}
 
