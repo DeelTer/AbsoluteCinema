@@ -97,6 +97,16 @@ public final class PaperGameTest implements FabricClientGameTest {
 				});
 			}
 			context.runOnClient(mc -> ru.deelter.absolutecinema.client.config.ClientConfig.get().beatZoom = false);
+			context.runOnClient(mc -> ru.deelter.absolutecinema.client.config.ClientConfig.get().audioGlow =
+					ru.deelter.absolutecinema.client.config.ClientConfig.AudioGlow.DANCE);
+			try {
+				context.waitFor(mc -> screen.beat > 0.6F, 10 * SECOND);
+			} catch (RuntimeException ignored) {
+				// no strong beat in time: the picture shows what there is
+			}
+			context.takeScreenshot("cinema-dance-floor");
+			context.runOnClient(mc -> ru.deelter.absolutecinema.client.config.ClientConfig.get().audioGlow =
+					ru.deelter.absolutecinema.client.config.ClientConfig.AudioGlow.GLOW);
 			log("over 5 s: " + beats[0] + " beats, fov " + fov[0] + " .. " + fov[1]);
 
 			step("in step with the server");

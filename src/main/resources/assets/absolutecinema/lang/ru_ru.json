@@ -1,4 +1,5 @@
 {
+  "absolutecinema.menu.glow.dance": "Подсветка: танцпол",
   "absolutecinema.menu.beat_zoom_tip": "Обзор чуть сужается на каждом ударе экрана, на который ты смотришь. Только для тебя",
   "absolutecinema.menu.beat_zoom_off": "Зум на битах: выкл",
   "absolutecinema.menu.beat_zoom_on": "Зум на битах: вкл",
@@ -8,7 +9,7 @@
   "absolutecinema.menu.glow.off": "Подсветка: выкл",
   "absolutecinema.menu.glow.glow": "Подсветка: вкл",
   "absolutecinema.menu.glow.pulse": "Подсветка: с прыжками",
-  "absolutecinema.menu.glow_tip": "Свет вокруг играющего экрана цвета картинки, в такт громкости. Только у тебя",
+  "absolutecinema.menu.glow_tip": "Свет вокруг играющего экрана цвета картинки, в такт музыке. С прыжками: экран прыгает на битах. Танцпол: свет экрана, на который смотришь, заливает и твой обзор по краям. Только у тебя",
   "absolutecinema.menu.sound_spatial": "Звук: от экрана",
   "absolutecinema.menu.sound_stereo": "Звук: стерео",
   "absolutecinema.version.mismatch": "AbsoluteCinema: на сервере другая версия плагина. Обнови мод или попроси админа обновить плагин.",

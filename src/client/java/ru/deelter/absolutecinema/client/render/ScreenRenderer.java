@@ -215,7 +215,8 @@ public final class ScreenRenderer {
 
 	/** A small bounce on the beat, when chosen. */
 	private static float pulse(ClientScreen screen, long now) {
-		if (ClientConfig.get().audioGlow != ClientConfig.AudioGlow.PULSE) {
+		var mode = ClientConfig.get().audioGlow;
+		if (mode != ClientConfig.AudioGlow.PULSE && mode != ClientConfig.AudioGlow.DANCE) {
 			return 1F;
 		}
 		// a quick swell on each beat that settles again, up to 4 %
@@ -240,6 +241,9 @@ public final class ScreenRenderer {
 					&& toScreen.scale(1 / distance).dot(player.getViewVector(1F)) > 0.82; // within about 35 degrees
 			if (lookedAt && distance <= own.info.hearRadius()) {
 				ru.deelter.absolutecinema.client.Immersion.offerBeat(own.beat);
+				// a soft base from the music, a flash on each beat
+				ru.deelter.absolutecinema.client.Immersion.offerDance(shown.sideColors,
+						Math.min(1F, own.glowLevel * 0.25F + own.beat * 0.75F));
 			}
 		}
 		if (ClientConfig.get().audioGlow == ClientConfig.AudioGlow.OFF || level < 0.02F) {

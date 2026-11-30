@@ -40,14 +40,39 @@ public final class Immersion {
 	private static float beatBuilding;
 	private static float beatShown;
 
+	/** The dance floor: the looked-at screen's side colours and how strongly they light the view now. */
+	private static float[][] danceBuilding;
+	private static float danceLevelBuilding;
+	private static float[][] danceColors;
+	private static float danceLevel;
+
 	public static void offerBeat(float beat) {
 		beatBuilding = Math.max(beatBuilding, beat);
 	}
 
-	/** Start of drawing the screens: what the last frame gathered becomes what the camera uses. */
+	public static void offerDance(float[][] colors, float level) {
+		if (level > danceLevelBuilding) {
+			danceLevelBuilding = level;
+			danceBuilding = colors;
+		}
+	}
+
+	/** Start of drawing the screens: what the last frame gathered becomes what the camera and the HUD use. */
 	public static void frame() {
 		beatShown = beatBuilding;
 		beatBuilding = 0F;
+		danceColors = danceBuilding;
+		danceLevel = danceLevelBuilding;
+		danceBuilding = null;
+		danceLevelBuilding = 0F;
+	}
+
+	public static float danceLevel() {
+		return ClientConfig.get().audioGlow == ClientConfig.AudioGlow.DANCE ? danceLevel : 0F;
+	}
+
+	public static float[][] danceColors() {
+		return danceColors;
 	}
 
 	/** How much narrower the view is now: up to 4 % on a beat, when the option is on. */

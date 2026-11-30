@@ -28,6 +28,9 @@ public final class AbsoluteCinemaClient implements ClientModInitializer {
 					ru.deelter.absolutecinema.client.screen.ScreenRegistry.INSTANCE.clear();
 					ru.deelter.absolutecinema.client.media.MediaCache.INSTANCE.shutdown();
 				});
+		// under the hotbar and everything else: the light is on the world, not on the HUD
+		HudElementRegistry.addFirst(Identifier.fromNamespaceAndPath(AbsoluteCinema.MOD_ID, "dance_floor"),
+				(graphics, delta) -> ru.deelter.absolutecinema.client.hud.DanceFloor.extract(graphics));
 		HudElementRegistry.addLast(Identifier.fromNamespaceAndPath(AbsoluteCinema.MOD_ID, "timeline"),
 				(graphics, delta) -> TimelineHud.extract(graphics));
 		ClientCommandRegistrationCallback.EVENT.register((dispatcher, access) ->

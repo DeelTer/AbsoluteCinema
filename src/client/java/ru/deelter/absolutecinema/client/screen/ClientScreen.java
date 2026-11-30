@@ -32,6 +32,8 @@ public final class ClientScreen {
 	public long viewersAt;
 	/** The glow from the sound: its colour (eased from the picture), how bright it is now, and the last frame. */
 	public final float[] glowColor = {1F, 0.84F, 0F};
+	/** The picture's colour at its left, right, top and bottom, for the dance floor's light on the player's view. */
+	public final float[][] sideColors = {{1F, 0.84F, 0F}, {1F, 0.84F, 0F}, {1F, 0.84F, 0F}, {1F, 0.84F, 0F}};
 	public float glowLevel;
 	/** For the bounce: the loudness's slow average, and the last beat, decaying. */
 	public float beat;

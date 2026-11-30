@@ -43,7 +43,7 @@ windows:
   # New player screens are visible to others right away (each player can still hide them for themselves)
   shared-by-default: true
   # Blocks at which the sound of a player screen fades out
-  hear-radius: 16
+  hear-radius: 32
   # A player screen stays this many minutes after its owner left, was kicked or walked away, then disappears
   leave-grace-minutes: 5
   # Seconds a player waits between links pasted into the menu (admins never wait)

@@ -205,7 +205,7 @@ public final class ScreenManager {
 		screen.setWidth(ScreenInfo.clampSize(width));
 		screen.setHeight(ScreenInfo.clampSize(height));
 		screen.setCurve(ScreenInfo.clampCurve(curve));
-		screen.setHearRadius(Math.max(32, (int) Math.ceil(width * 5)));
+		screen.setHearRadius(Math.max(48, (int) Math.ceil(width * 8)));
 		screens.put(screen.getId(), screen);
 		changed(screen);
 		return screen;

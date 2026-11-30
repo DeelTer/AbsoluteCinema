@@ -20,7 +20,7 @@ public record SyncSettings(long readyTimeoutNanos, double readyShare, long start
 				(float) Math.clamp(config.getDouble("windows.max-width", 8.0), 0.5, 32.0),
 				config.getBoolean("windows.allow-sharing", true),
 				config.getBoolean("windows.shared-by-default", true),
-				Math.clamp(config.getInt("windows.hear-radius", 16), 2, 128),
+				Math.clamp(config.getInt("windows.hear-radius", 32), 2, 128),
 				Math.clamp(config.getLong("windows.leave-grace-minutes", 5), 0, 120) * 60_000_000_000L,
 				Math.clamp(config.getLong("windows.import-cooldown-seconds", 5), 0, 600) * 1_000_000_000L);
 	}

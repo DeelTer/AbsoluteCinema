@@ -45,7 +45,7 @@ public final class ClientConfig {
 	public boolean beatZoom = false;
 
 	public enum AudioGlow {
-		OFF, GLOW, PULSE;
+		OFF, GLOW, PULSE, DANCE;
 
 		public AudioGlow next() {
 			return values()[(ordinal() + 1) % values().length];

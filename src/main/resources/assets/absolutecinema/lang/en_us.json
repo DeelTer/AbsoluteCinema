@@ -1,4 +1,5 @@
 {
+  "absolutecinema.menu.glow.dance": "Glow: dance floor",
   "absolutecinema.menu.beat_zoom_tip": "Your view narrows a little on each beat of the screen you look at. Only for you",
   "absolutecinema.menu.beat_zoom_off": "Beat zoom: off",
   "absolutecinema.menu.beat_zoom_on": "Beat zoom: on",
@@ -8,7 +9,7 @@
   "absolutecinema.menu.glow.off": "Glow: off",
   "absolutecinema.menu.glow.glow": "Glow: on",
   "absolutecinema.menu.glow.pulse": "Glow: with bounce",
-  "absolutecinema.menu.glow_tip": "Light around a playing screen in its picture's colour, following how loud it is. Only for you",
+  "absolutecinema.menu.glow_tip": "Light around a playing screen in its picture's colour, with the music. Bounce: the screen jumps on the beat. Dance floor: the light of the screen you watch also washes over your view. Only for you",
   "absolutecinema.menu.sound_spatial": "Sound: from the screen",
   "absolutecinema.menu.sound_stereo": "Sound: stereo",
   "absolutecinema.version.mismatch": "AbsoluteCinema: this server runs another version of the plugin. Update the mod or ask an admin to update the plugin.",
