@@ -118,9 +118,16 @@ public final class CinemaMenu extends Screen {
 						control(playing ? Protocol.ACTION_PAUSE : Protocol.ACTION_RESUME, 0);
 					}
 				}).bounds(left, y, quarter, 20).build()).active = media && (solo || shared);
-		addRenderableWidget(Button.builder(Component.translatable("absolutecinema.menu.skip"),
-				b -> control(Protocol.ACTION_SKIP, 0)).bounds(left + quarter + 4, y, quarter, 20).build())
-				.active = shared && media && !solo;
+		// "Next" starts what is queued and gets out of the way, so you see it begin; with nothing queued it has
+		// nothing to start and is off
+		boolean queued = target.queueTotal > 0 || !target.queue.isEmpty();
+		addRenderableWidget(Button.builder(Component.translatable("absolutecinema.menu.skip"), b -> {
+					control(Protocol.ACTION_SKIP, 0);
+					onClose();
+				}).bounds(left + quarter + 4, y, quarter, 20)
+				.tooltip(Tooltip.create(Component.translatable(queued
+						? "absolutecinema.menu.skip_tip" : "absolutecinema.menu.skip_empty"))).build())
+				.active = shared && media && !solo && queued;
 		boolean loop = target.timeline.loop();
 		addRenderableWidget(Button.builder(Component.translatable(loop
 						? "absolutecinema.menu.loop_on" : "absolutecinema.menu.loop_off"),

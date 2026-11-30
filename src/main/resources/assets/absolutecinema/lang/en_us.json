@@ -1,4 +1,6 @@
 {
+  "absolutecinema.menu.skip_tip": "Start the next video in the queue",
+  "absolutecinema.menu.skip_empty": "Nothing queued: add a link with Queue",
   "absolutecinema.beatsaber.on": "Beat Saber! Hit the red blocks on the beat, sneak under oak bars, jump over low ones. Again to stop",
   "absolutecinema.beatsaber.off": "Beat Saber off",
   "absolutecinema.beatsaber.score": "Score: %s",
