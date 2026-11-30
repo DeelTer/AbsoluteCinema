@@ -1,4 +1,4 @@
-# AbsoluteCinema 1.1.0
+# AbsoluteCinema
 
 Синхронное кино и музыка в Minecraft: мод Fabric (26.2, 26.3) + плагин Paper.
 
