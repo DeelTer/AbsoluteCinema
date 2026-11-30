@@ -54,7 +54,22 @@ public final class DanceFloor {
 		if (base == null) {
 			return;
 		}
-		float haze = colors != null && level >= 0.03F ? level * HAZE_ALPHA : 0F;
+		// how much the light swells now: the music's level, plus a quick swell on each beat
+		float swell = 0F;
+		for (Wave wave : waves) {
+			float age = (float) (now - wave.startNanos()) / WAVE_NANOS;
+			if (age < 1F) {
+				swell = Math.max(swell, (1F - age) * (1F - age) * wave.strength());
+			}
+		}
+		float strength = Math.min(1F, (colors != null ? level : 0F) * 0.7F + swell * 0.6F);
+		if (strength < 0.02F) {
+			return;
+		}
+		float[][] light = new float[4][];
+		for (int side = 0; side < 4; side++) {
+			light[side] = bright(base[side]);
+		}
 		// one smooth field: narrow columns, each a vertical gradient between a few rows
 		for (int c = 0; c < COLUMNS; c++) {
 			int x0 = width * c / COLUMNS;
@@ -63,8 +78,8 @@ public final class DanceFloor {
 			for (int r = 0; r < ROWS; r++) {
 				int y0 = height * r / ROWS;
 				int y1 = height * (r + 1) / ROWS;
-				int top = field(base, x, (float) r / ROWS, haze, now);
-				int bottom = field(base, x, (float) (r + 1) / ROWS, haze, now);
+				int top = field(light, x, (float) r / ROWS, strength, swell, now);
+				int bottom = field(light, x, (float) (r + 1) / ROWS, strength, swell, now);
 				if ((top >>> 24) == 0 && (bottom >>> 24) == 0) {
 					continue;
 				}
@@ -74,35 +89,47 @@ public final class DanceFloor {
 	}
 
 	private static final int COLUMNS = 160;
-	private static final int ROWS = 10;
+	private static final int ROWS = 16;
+	/** Strongest light at an edge, of 255: a glow on the world, not a curtain. */
+	private static final float EDGE_ALPHA = 115F;
+
+	/** Light, not shade: the side's hue at a good brightness, so a dark picture still glows. */
+	private static float[] bright(float[] rgb) {
+		float max = Math.max(rgb[0], Math.max(rgb[1], rgb[2]));
+		if (max < 0.02F) {
+			return new float[]{0.6F, 0.6F, 0.7F};
+		}
+		float k = 0.95F / max;
+		return new float[]{rgb[0] * k, rgb[1] * k, rgb[2] * k};
+	}
 
 	/**
-	 * The light at a point of the view ({@code x, y} in 0..1): its colour mixed from the four sides of the
-	 * picture by how near each edge is; clear in the middle, growing towards the edges along an ellipse; plus
-	 * the beat waves, soft rings closing in from the edges.
+	 * Light hugging the edges of the view like a TV's ambient light: colour mixed from the picture's four
+	 * sides by nearness, strongest at the edges and corners, fading in over a band that widens on a beat,
+	 * with a slow ripple running along the edges. The middle stays clear.
 	 */
-	private static int field(float[][] colors, float x, float y, float haze, long now) {
+	private static int field(float[][] colors, float x, float y, float strength, float swell, long now) {
 		float wl = (1F - x) * (1F - x), wr = x * x, wt = (1F - y) * (1F - y), wb = y * y;
+		wl *= wl;
+		wr *= wr;
+		wt *= wt;
+		wb *= wb;
 		float sum = wl + wr + wt + wb;
 		float red = (colors[0][0] * wl + colors[1][0] * wr + colors[2][0] * wt + colors[3][0] * wb) / sum;
 		float green = (colors[0][1] * wl + colors[1][1] * wr + colors[2][1] * wt + colors[3][1] * wb) / sum;
 		float blue = (colors[0][2] * wl + colors[1][2] * wr + colors[2][2] * wt + colors[3][2] * wb) / sum;
-		// 0 at the centre, 1 at the middle of an edge, a little more in the corners
-		float dx = (x - 0.5F) * 2F, dy = (y - 0.5F) * 2F;
-		float d = (float) Math.sqrt(dx * dx + dy * dy);
-		float edge = smooth((d - 0.45F) / 0.75F);
-		float alpha = haze * edge;
-		for (Wave wave : waves) {
-			float age = (float) (now - wave.startNanos()) / WAVE_NANOS;
-			if (age >= 1F) {
-				continue;
-			}
-			// the ring starts at the edges and closes in to about half way
-			float ring = 1.25F - age * 0.6F;
-			float off = (d - ring) / 0.18F;
-			alpha += (float) Math.exp(-off * off) * (1F - age) * (1F - age) * wave.strength() * WAVE_ALPHA;
-		}
-		return color(new float[]{red, green, blue}, Math.min(255F, alpha));
+		// distance to the nearest edge, the screen's aspect taken into account; corners are near two edges
+		float ex = Math.min(x, 1F - x) * 1.6F;
+		float ey = Math.min(y, 1F - y);
+		float edge = (float) Math.sqrt(1F / (1F / Math.max(ex * ex, 1e-6F) + 1F / Math.max(ey * ey, 1e-6F)));
+		float reach = 0.16F + 0.12F * swell;
+		float glow = 1F - smooth(edge / reach);
+		// a slow ripple along the edges, so the light lives
+		double t = now / 1e9;
+		float along = x + y;
+		float ripple = 0.8F + 0.2F * (float) Math.sin(along * 14 + t * 2.2) * (float) Math.sin(along * 5 - t * 1.3);
+		float alpha = glow * ripple * strength * EDGE_ALPHA;
+		return color(new float[]{red, green, blue}, alpha);
 	}
 
 	private static float smooth(float t) {
