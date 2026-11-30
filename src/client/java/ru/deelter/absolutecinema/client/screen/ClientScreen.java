@@ -108,12 +108,12 @@ public final class ClientScreen {
 	/** Size of the grab handle under a player's own screen, in blocks, the way it is drawn. */
 	/** Head size on the bar under the screen, in blocks: grows with the screen, within reason. */
 	public float barHead() {
-		return Math.clamp(info.height() * 0.09F, 0.08F, 0.35F);
+		return Math.clamp(info.height() * 0.055F, 0.05F, 0.2F);
 	}
 
 	/** Room the bar with time and heads takes under the screen. */
 	public float barSpace() {
-		return 0.05F + barHead() * 1.9F;
+		return 0.05F + barHead() * 1.1F + Math.clamp(info.height() * 0.045F, 0.05F, 0.2F) * 1.2F;
 	}
 
 	/** The grab handle sits under the bar. */

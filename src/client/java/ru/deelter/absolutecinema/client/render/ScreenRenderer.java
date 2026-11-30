@@ -317,8 +317,9 @@ public final class ScreenRenderer {
 		float head = screen.barHead();
 		float barTop = h + BORDER + 0.05F;
 		float thick = Math.max(0.02F, head * 0.22F);
-		float textSize = head * 0.62F;
-		float textY = barTop + head * 0.95F;
+		// the text keeps its own size: smaller heads must not make the time unreadable
+		float textSize = Math.clamp(screen.info.height() * 0.045F, 0.05F, 0.2F);
+		float textY = barTop + head * 1.1F;
 		pose.pushPose();
 		pose.translate(0F, 0F, curveDepth(screen));
 		long duration = screen.media == null ? 0 : screen.media.durationNanos();
