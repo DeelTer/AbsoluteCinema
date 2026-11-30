@@ -104,6 +104,31 @@ public final class MediaImporter implements AutoCloseable {
 				.replace('_', ' ').strip();
 	}
 
+	/** Where background music for pictures lies (ogg, mp3, m4a, wav); none, or no folder, means silence. */
+	private volatile Path musicFolder;
+
+	public void setMusicFolder(Path folder) {
+		this.musicFolder = folder;
+	}
+
+	/** One of the tracks in the music folder, at random, or null. */
+	private Path pictureMusic() {
+		Path folder = musicFolder;
+		if (folder == null || !Files.isDirectory(folder)) {
+			return null;
+		}
+		try (var files = Files.list(folder)) {
+			List<Path> tracks = files.filter(Files::isRegularFile)
+					.filter(f -> f.getFileName().toString().toLowerCase(java.util.Locale.ROOT)
+							.matches(".+\\.(ogg|mp3|m4a|wav|flac)"))
+					.toList();
+			return tracks.isEmpty() ? null
+					: tracks.get(java.util.concurrent.ThreadLocalRandom.current().nextInt(tracks.size()));
+		} catch (IOException e) {
+			return null;
+		}
+	}
+
 	/** The title a playlist gave this link, or null. */
 	public String playlistTitle(String link) {
 		return playlistTitles.get(link);
@@ -251,7 +276,7 @@ public final class MediaImporter implements AutoCloseable {
 				boolean still = probe.video() && !probe.audio() && probe.durationNanos() < 1_000_000_000L;
 				media = work.resolve(audioOnly ? "out.m4a" : "out.mp4");
 				if (still) {
-					ffmpeg.stillVideo(raw, media, settings.maxHeight(), settings.imageSeconds());
+					ffmpeg.stillVideo(raw, media, settings.maxHeight(), settings.imageSeconds(), pictureMusic());
 				} else if (audioOnly) {
 					ffmpeg.transcodeAudio(raw, media, settings.maxDurationSeconds());
 				} else {

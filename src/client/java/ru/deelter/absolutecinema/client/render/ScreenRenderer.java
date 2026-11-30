@@ -132,10 +132,57 @@ public final class ScreenRenderer {
 		// flat cards stand in front of a curved screen's edges, so nothing of them hides behind the curve
 		pose.pushPose();
 		pose.translate(0F, 0F, curveDepth(screen));
+		endCard(screen, output, pose, font, w, h);
 		statusLine(screen, output, pose, font, w, h);
 		pose.popPose();
 		pauseSign(own, screen, output, pose, w, h);
 		glow(own, screen, output, pose, w, h);
+	}
+
+	/**
+	 * The end of a video, made plain: in its last seconds a small "Up next" card in the corner (when something is
+	 * queued); once it ended, the picture dims under "Up next: …" or "The end". The next video loads meanwhile,
+	 * with its progress in the status line below.
+	 */
+	private static void endCard(ClientScreen screen, SubmitNodeCollector output, PoseStack pose, Font font, float w,
+	                            float h) {
+		if (screen.media == null || screen.media.live()) {
+			return;
+		}
+		String next = screen.queue.isEmpty() ? null : screen.queue.getFirst();
+		float size = Math.min(h * 0.11F, w * 0.06F);
+		if (screen.phase == Phase.ENDED) {
+			quad(output, pose, white, -w, -h, w, h, LIFT, 0xB0000000, false);
+			if (next != null) {
+				text(output, pose, font, Component.translatable("absolutecinema.screen.up_next"), 0, -size * 1.4F,
+						size * 0.8F, TEXT, true);
+				textLeftAligned(output, pose, font, next, -w * 0.8F, size * 0.1F, size, ACCENT, w * 1.6F);
+			} else {
+				text(output, pose, font, Component.translatable("absolutecinema.screen.the_end"), 0, -size / 2F, size,
+						TEXT, true);
+			}
+			return;
+		}
+		var link = ru.deelter.absolutecinema.client.AbsoluteCinemaClient.link();
+		long duration = screen.media.durationNanos();
+		if (next == null || screen.phase != Phase.PLAYING || duration <= 0 || link == null || !link.clock().isReady()) {
+			return;
+		}
+		long left = duration - screen.timeline.positionAt(link.clock().toServer(System.nanoTime()));
+		if (left > 10_000_000_000L || left < 0) {
+			return;
+		}
+		// bottom right, above the picture's edge
+		float cardW = w * 0.7F;
+		float cardH = size * 2.4F;
+		float x0 = w - cardW - size * 0.4F;
+		float y0 = h - cardH - size * 0.4F;
+		quad(output, pose, white, x0, y0, x0 + cardW, y0 + cardH, LIFT, 0xC0101012, false);
+		long seconds = (left + 999_999_999L) / 1_000_000_000L;
+		textLeftAligned(output, pose, font, Component.translatable("absolutecinema.screen.next_in", seconds).getString(),
+				x0 + size * 0.4F, y0 + size * 0.3F, size * 0.75F, TEXT, cardW - size * 0.8F);
+		textLeftAligned(output, pose, font, next, x0 + size * 0.4F, y0 + size * 1.25F, size * 0.85F, ACCENT,
+				cardW - size * 0.8F);
 	}
 
 	/** Eases the screen's glow level towards the loudness: quick up, slow down, so it springs with the beat. */
@@ -146,15 +193,20 @@ public final class ScreenRenderer {
 		float target = player == null || shown.phase != Phase.PLAYING ? 0F : player.level();
 		float rate = target > own.glowLevel ? 18F : 3F;
 		own.glowLevel += (target - own.glowLevel) * Math.min(1F, dt * rate);
+		// a beat: the sound jumping above its own average of the last second, whatever the music's loudness
+		own.beatAverage += (target - own.beatAverage) * Math.min(1F, dt * 1.5F);
+		float kick = Math.max(0F, target - own.beatAverage * 1.15F) * 3F;
+		own.beat = Math.max(Math.min(1F, kick), own.beat * (float) Math.exp(-dt * 7F));
 		return own.glowLevel;
 	}
 
-	/** A small bounce with the sound, when chosen: up to 3 % bigger on a loud beat. */
+	/** A small bounce on the beat, when chosen. */
 	private static float pulse(ClientScreen screen, long now) {
 		if (ClientConfig.get().audioGlow != ClientConfig.AudioGlow.PULSE) {
 			return 1F;
 		}
-		return 1F + screen.glowLevel * 0.03F;
+		// a quick swell on each beat that settles again, up to 4 %
+		return 1F + screen.beat * 0.04F;
 	}
 
 	/**

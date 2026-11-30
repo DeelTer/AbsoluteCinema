@@ -85,14 +85,22 @@ final class Ffmpeg {
 	 * and mirrors like any video. Two frames a second and a keyframe each second keep it tiny and quick to seek; a
 	 * silent track keeps players that follow the audio clock happy.
 	 */
-	void stillVideo(Path in, Path out, int maxHeight, int seconds) throws IOException {
+	void stillVideo(Path in, Path out, int maxHeight, int seconds, Path music) throws IOException {
 		List<String> command = base();
-		command.addAll(List.of("-loop", "1", "-framerate", "2", "-i", in.toString(),
-				"-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo",
+		command.addAll(List.of("-loop", "1", "-framerate", "2", "-i", in.toString()));
+		if (music != null) {
+			// background music under a picture, looped if the picture stays longer, fading out at the end
+			command.addAll(List.of("-stream_loop", "-1", "-i", music.toString(), "-af",
+					"afade=t=out:st=" + Math.max(0, seconds - 2) + ":d=2"));
+		} else {
+			command.addAll(List.of("-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo"));
+		}
+		command.addAll(List.of(
 				"-t", Integer.toString(seconds), "-map", "0:v:0", "-map", "1:a:0",
 				"-vf", "scale=-2:'min(" + maxHeight + ",ih)':flags=bicubic,pad=ceil(iw/2)*2:ceil(ih/2)*2,format=yuv420p",
 				"-c:v", "libx264", "-preset", "veryfast", "-tune", "stillimage", "-crf", "20", "-r", "2", "-g", "2",
-				"-c:a", "aac", "-b:a", "32k", "-movflags", "+faststart", "-y", out.toString()));
+				"-c:a", "aac", "-b:a", music != null ? "96k" : "32k", "-ac", "2", "-movflags", "+faststart", "-y",
+				out.toString()));
 		check(Processes.run(command, 600, null), "picture");
 	}
 

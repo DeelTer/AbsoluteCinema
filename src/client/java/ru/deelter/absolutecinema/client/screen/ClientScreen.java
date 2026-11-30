@@ -33,6 +33,9 @@ public final class ClientScreen {
 	/** The glow from the sound: its colour (eased from the picture), how bright it is now, and the last frame. */
 	public final float[] glowColor = {1F, 0.84F, 0F};
 	public float glowLevel;
+	/** For the bounce: the loudness's slow average, and the last beat, decaying. */
+	public float beatAverage;
+	public float beat;
 	public long glowFrameAt;
 	/** When this client last asked the server to send this screen again. */
 	public long resyncAt;

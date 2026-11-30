@@ -1,4 +1,7 @@
 {
+  "absolutecinema.screen.up_next": "Далее",
+  "absolutecinema.screen.the_end": "Конец",
+  "absolutecinema.screen.next_in": "Далее через %s с",
   "absolutecinema.menu.glow.off": "Подсветка от звука: выкл",
   "absolutecinema.menu.glow.glow": "Подсветка от звука: вкл",
   "absolutecinema.menu.glow.pulse": "Подсветка от звука: с прыжками",

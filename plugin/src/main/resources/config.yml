@@ -85,6 +85,9 @@ sources:
   # A link to a picture (PNG, JPEG, WebP) shows it for this many seconds, then the queue moves on.
   # Loop the screen to keep it up
   image-seconds: 30
+  # Play background music under pictures: a random track from plugins/AbsoluteCinema/music (ogg, mp3, m4a,
+  # wav, flac; put your own there). Pictures already converted keep what they had
+  image-music: true
   # Longest media to download, in minutes
   max-duration-minutes: 240
   # Largest file to download, in megabytes

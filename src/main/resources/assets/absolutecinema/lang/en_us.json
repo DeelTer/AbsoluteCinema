@@ -1,4 +1,7 @@
 {
+  "absolutecinema.screen.up_next": "Up next",
+  "absolutecinema.screen.the_end": "The end",
+  "absolutecinema.screen.next_in": "Next in %s s",
   "absolutecinema.menu.glow.off": "Glow from the sound: off",
   "absolutecinema.menu.glow.glow": "Glow from the sound: on",
   "absolutecinema.menu.glow.pulse": "Glow from the sound: with bounce",

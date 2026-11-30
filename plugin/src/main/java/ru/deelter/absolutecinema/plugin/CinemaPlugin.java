@@ -51,6 +51,16 @@ public final class CinemaPlugin extends JavaPlugin {
 			MediaLibrary library = new MediaLibrary(relayRoot.resolve("media"), cacheLimit());
 			importer = new MediaImporter(getSLF4JLogger(), tools, library, () -> screens == null
 					? java.util.Set.of() : screens.pinnedMediaSnapshot(), ImportSettings.from(getConfig().getConfigurationSection("sources")));
+			// background music for pictures: the bundled tracks once, then whatever the admin keeps there
+			java.nio.file.Path music = getDataPath().resolve("music");
+			if (!java.nio.file.Files.isDirectory(music)) {
+				for (String track : java.util.List.of("elevator_music_1.ogg", "elevator_music_2.ogg")) {
+					saveResource("music/" + track, false);
+				}
+			}
+			if (getConfig().getBoolean("sources.image-music", true)) {
+				importer.setMusicFolder(music);
+			}
 			storage = new ScreenStorage(getSLF4JLogger(), getDataPath(), getConfig().getConfigurationSection("storage"));
 		} catch (Exception e) {
 			getSLF4JLogger().error("Cannot start AbsoluteCinema storage, disabling", e);
@@ -179,6 +189,7 @@ public final class CinemaPlugin extends JavaPlugin {
 		reloadConfig();
 		lang.reload();
 		importer.configure(ImportSettings.from(getConfig().getConfigurationSection("sources")));
+		importer.setMusicFolder(getConfig().getBoolean("sources.image-music", true) ? getDataPath().resolve("music") : null);
 		importer.library().setLimit(cacheLimit());
 		screens.configure(SyncSettings.from(getConfig()));
 		stopRelay();
