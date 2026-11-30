@@ -10,7 +10,10 @@ import ru.deelter.absolutecinema.client.Immersion;
  */
 public final class DanceFloor {
 
-	private static final int STRIPS = 24;
+	/** Thin enough that no step shows: a vignette, not a frame. */
+	private static final int STRIPS = 64;
+	/** How far in from each edge the light reaches, of half the view. */
+	private static final float REACH = 0.38F;
 	/** The steady haze at an edge, of 255: kept low, the waves carry the beat. */
 	private static final float HAZE_ALPHA = 110F;
 	/** A wave runs from the edges to a third of the way in over this long, fading as it goes. */
@@ -55,29 +58,31 @@ public final class DanceFloor {
 		int halfH = height / 2;
 		if (colors != null && level >= 0.03F) {
 			for (int i = 0; i < STRIPS; i++) {
-				// from the edge (t = 0) to the middle (t = 1): full, down to a tenth
-				float t0 = (float) i / STRIPS;
-				float t1 = (float) (i + 1) / STRIPS;
-				float strength = level * (1F - 0.9F * t0) * HAZE_ALPHA / 2F;
+				// from the edge inwards, fading smoothly to nothing: a vignette in the picture's colours
+				float t0 = REACH * i / STRIPS;
+				float t1 = REACH * (i + 1) / STRIPS;
+				float fall = 1F - (t0 + t1) / 2F / REACH;
+				float strength = level * fall * fall * fall * HAZE_ALPHA / 2F;
 				band(graphics, colors, width, height, halfW, halfH, t0, t1, strength);
 			}
 		}
 		for (Wave wave : waves) {
 			float age = (float) (now - wave.startNanos()) / WAVE_NANOS;
 			// the front moves in from the edge, a bright band with a soft tail behind it
-			float front = age * 0.35F;
+			float front = age * REACH;
 			float fade = (1F - age) * (1F - age) * wave.strength() * WAVE_ALPHA;
-			for (int i = 0; i < 6; i++) {
-				float t1 = front - i * 0.012F;
-				float t0 = t1 - 0.012F;
+			// a soft swell around the front: no hard edge on either side of it
+			float halfWidth = 0.06F;
+			for (int i = 0; i < 16; i++) {
+				float t0 = front - halfWidth + 2 * halfWidth * i / 16F;
+				float t1 = t0 + 2 * halfWidth / 16F;
 				if (t1 <= 0F) {
-					break;
+					continue;
 				}
-				band(graphics, wave.colors(), width, height, halfW, halfH, Math.max(0F, t0), t1,
-						fade * (1F - i / 6F) / 2F);
+				float d = ((t0 + t1) / 2F - front) / halfWidth;
+				float bell = (float) Math.exp(-d * d * 3F);
+				band(graphics, wave.colors(), width, height, halfW, halfH, Math.max(0F, t0), t1, fade * bell / 2F);
 			}
-			// and the edge itself flashes as the wave leaves
-			band(graphics, wave.colors(), width, height, halfW, halfH, 0F, 0.02F, fade * (1F - age) / 2F);
 		}
 	}
 

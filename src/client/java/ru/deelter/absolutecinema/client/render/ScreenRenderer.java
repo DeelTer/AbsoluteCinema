@@ -245,7 +245,9 @@ public final class ScreenRenderer {
 					&& toScreen.scale(1 / distance).dot(player.getViewVector(1F)) > 0.82; // within about 35 degrees
 			if (lookedAt && distance <= own.info.hearRadius()) {
 				ru.deelter.absolutecinema.client.Immersion.offerBeat(own.beat);
-				// a soft base from the music, a flash on each beat
+			}
+			// the dance floor lights everyone within hearing, wherever they look
+			if (distance <= own.info.hearRadius()) {
 				ru.deelter.absolutecinema.client.Immersion.offerDance(shown.sideColors,
 						Math.min(1F, own.glowLevel * 0.35F + own.beat * 0.4F), own.beat, own.lastBeatAt);
 				if (shown.flashAt != 0) {
