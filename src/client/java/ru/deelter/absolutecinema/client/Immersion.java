@@ -36,41 +36,23 @@ public final class Immersion {
 		}
 	}
 
-	/** The strongest beat of a screen heard this frame; the camera takes it for its zoom. */
-	private static float beatSeen;
+	/** The strongest beat of a looked-at screen, gathered while a frame draws, used by the next frame's camera. */
+	private static float beatBuilding;
+	private static float beatShown;
 
 	public static void offerBeat(float beat) {
-		beatSeen = Math.max(beatSeen, beat);
+		beatBuilding = Math.max(beatBuilding, beat);
 	}
 
-	/**
-	 * How much narrower the view is this frame: up to 1.5 % on a beat, scaled by the game's own FOV effects
-	 * setting, never in VR (a changing view in a headset makes people sick).
-	 */
-	public static float zoom(double fovEffects) {
-		float beat = beatSeen;
-		beatSeen = 0F;
-		if (!ClientConfig.get().beatZoom || beat <= 0F || fovEffects <= 0 || inVr()) {
-			return 0F;
-		}
-		return beat * 0.015F * (float) fovEffects;
+	/** Start of drawing the screens: what the last frame gathered becomes what the camera uses. */
+	public static void frame() {
+		beatShown = beatBuilding;
+		beatBuilding = 0F;
 	}
 
-	private static Boolean vrKnown;
-
-	/** Vivecraft running in a headset: then no zoom. If it can't be told, assume VR. */
-	private static boolean inVr() {
-		if (vrKnown == null) {
-			vrKnown = net.fabricmc.loader.api.FabricLoader.getInstance().isModLoaded("vivecraft");
-		}
-		if (!vrKnown) {
-			return false;
-		}
-		try {
-			return Class.forName("org.vivecraft.client_vr.VRState").getField("vrRunning").getBoolean(null);
-		} catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
-			return true;
-		}
+	/** How much narrower the view is now: up to 4 % on a beat, when the option is on. */
+	public static float zoom() {
+		return ClientConfig.get().beatZoom ? beatShown * 0.04F : 0F;
 	}
 
 	public static float darkness() {

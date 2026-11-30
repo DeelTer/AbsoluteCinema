@@ -59,6 +59,7 @@ public final class ScreenRenderer {
 		ensureWhite();
 		double maxDistance = mc.options.getEffectiveRenderDistance() * 16.0 + 32;
 		aimedHandle = Aim.handle(mc, 16);
+		ru.deelter.absolutecinema.client.Immersion.frame();
 		long now = System.nanoTime();
 		// new frames first, for every screen: a mirror in view needs its main screen's picture even if that is not
 		for (ClientScreen screen : ScreenRegistry.INSTANCE.screens()) {
@@ -185,18 +186,30 @@ public final class ScreenRenderer {
 				cardW - size * 0.8F);
 	}
 
-	/** Eases the screen's glow level towards the loudness: quick up, slow down, so it springs with the beat. */
+	/**
+	 * Glow and beat from the sound, adapted to the track: loudness is taken against its recent peak, so a loud
+	 * master (a rap track sits at the top most of the time) still rises and falls instead of staying at full.
+	 * A beat is a sharp rise of that level well above the usual rises, at most three or four a second, so a steady heavy
+	 * bass under fast hi-hats gives a beat per kick, not a screen stuck at its largest.
+	 */
 	private static float glowLevel(ClientScreen own, ClientScreen shown, long now) {
 		float dt = own.glowFrameAt == 0 ? 0F : Math.min(0.1F, (now - own.glowFrameAt) / 1e9F);
 		own.glowFrameAt = now;
 		MediaPlayer player = shown.player();
-		float target = player == null || shown.phase != Phase.PLAYING ? 0F : player.level();
+		float raw = player == null || shown.phase != Phase.PLAYING ? 0F : player.level();
+		own.peak = Math.max(Math.max(raw, own.peak * (float) Math.exp(-dt * 0.25F)), 0.02F);
+		float norm = raw / own.peak;
+		float target = raw <= 0F ? 0F : Math.max(0F, (norm - 0.35F) / 0.65F);
 		float rate = target > own.glowLevel ? 18F : 3F;
 		own.glowLevel += (target - own.glowLevel) * Math.min(1F, dt * rate);
-		// a beat: the sound jumping above its own average of the last second, whatever the music's loudness
-		own.beatAverage += (target - own.beatAverage) * Math.min(1F, dt * 1.5F);
-		float kick = Math.max(0F, target - own.beatAverage * 1.15F) * 3F;
-		own.beat = Math.max(Math.min(1F, kick), own.beat * (float) Math.exp(-dt * 7F));
+		float rise = Math.max(0F, norm - own.lastNorm);
+		own.lastNorm = norm;
+		own.riseAverage += (rise - own.riseAverage) * Math.min(1F, dt * 1.2F);
+		own.beat *= (float) Math.exp(-dt * 9F);
+		if (rise > own.riseAverage * 2.6F + 0.04F && now - own.lastBeatAt > 280_000_000L) {
+			own.beat = Math.max(own.beat, Math.min(1F, 0.4F + rise * 3F));
+			own.lastBeatAt = now;
+		}
 		return own.glowLevel;
 	}
 

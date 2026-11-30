@@ -1,5 +1,5 @@
 {
-  "absolutecinema.menu.beat_zoom_tip": "Обзор чуть сужается на каждом ударе экрана, на который ты смотришь. Учитывает «Эффекты поля зрения»; в VR не работает",
+  "absolutecinema.menu.beat_zoom_tip": "Обзор чуть сужается на каждом ударе экрана, на который ты смотришь. Только для тебя",
   "absolutecinema.menu.beat_zoom_off": "Зум на битах: выкл",
   "absolutecinema.menu.beat_zoom_on": "Зум на битах: вкл",
   "absolutecinema.screen.up_next": "Далее",
@@ -117,7 +117,7 @@
   "absolutecinema.menu.open_tip": "Запускает ссылку на экране для всех",
   "absolutecinema.menu.vote_tip": "У вас нет прав: начнётся голосование среди игроков рядом",
   "absolutecinema.menu.clear": "Очистить",
-  "absolutecinema.menu.clear_tip": "Убирает то, что играет, у всех",
+  "absolutecinema.menu.clear_tip": "Убирает у всех то, что играет, и всю очередь",
   "absolutecinema.menu.seek_solo": "%s / %s (только у вас)",
   "absolutecinema.menu.solo": "Смотреть отдельно",
   "absolutecinema.menu.solo_tip": "Пауза и перемотка только у вас, остальные смотрят дальше",

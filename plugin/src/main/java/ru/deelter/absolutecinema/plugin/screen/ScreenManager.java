@@ -677,7 +677,11 @@ public final class ScreenManager {
 			case Protocol.ACTION_PAUSE -> pause(screen);
 			case Protocol.ACTION_RESUME -> resume(screen);
 			case Protocol.ACTION_SEEK -> seek(screen, argument);
-			case Protocol.ACTION_STOP -> stop(screen);
+			case Protocol.ACTION_STOP -> {
+				// "Clear" empties the screen: what plays and everything queued after it
+				screen.getQueue().clear();
+				stop(screen);
+			}
 			case Protocol.ACTION_SKIP -> skip(screen);
 			case Protocol.ACTION_LOOP_ON -> setLoop(screen, true);
 			case Protocol.ACTION_LOOP_OFF -> setLoop(screen, false);
@@ -870,7 +874,10 @@ public final class ScreenManager {
 			case Protocol.ACTION_RESUME -> resume(screen);
 			case Protocol.ACTION_SEEK -> seek(screen, proposal.argument());
 			case Protocol.ACTION_SKIP -> skip(screen);
-			case Protocol.ACTION_STOP -> stop(screen);
+			case Protocol.ACTION_STOP -> {
+				screen.getQueue().clear();
+				stop(screen);
+			}
 			case VoteManager.Proposal.PLAY -> {
 				MediaSource source = MediaSource.parse(proposal.link(), importer.settings().directLinks());
 				if (source == null) {

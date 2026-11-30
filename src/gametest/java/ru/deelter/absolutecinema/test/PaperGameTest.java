@@ -79,6 +79,26 @@ public final class PaperGameTest implements FabricClientGameTest {
 			}
 			context.waitTicks(2 * SECOND);
 
+			step("beat zoom");
+			context.runOnClient(mc -> ru.deelter.absolutecinema.client.config.ClientConfig.get().beatZoom = true);
+			float[] fov = {Float.MAX_VALUE, 0F};
+			int[] beats = {0};
+			float[] lastBeat = {0F};
+			for (int i = 0; i < 100; i++) {
+				context.waitTicks(1);
+				context.runOnClient(mc -> {
+					float f = mc.gameRenderer.mainCamera().getFov();
+					fov[0] = Math.min(fov[0], f);
+					fov[1] = Math.max(fov[1], f);
+					if (screen.beat > 0.39F && lastBeat[0] <= 0.39F) {
+						beats[0]++;
+					}
+					lastBeat[0] = screen.beat;
+				});
+			}
+			context.runOnClient(mc -> ru.deelter.absolutecinema.client.config.ClientConfig.get().beatZoom = false);
+			log("over 5 s: " + beats[0] + " beats, fov " + fov[0] + " .. " + fov[1]);
+
 			step("in step with the server");
 			long worst = 0;
 			for (int i = 0; i < Integer.getInteger("cinema.test.samples", 5); i++) {

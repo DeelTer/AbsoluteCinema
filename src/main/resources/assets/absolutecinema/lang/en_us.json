@@ -1,5 +1,5 @@
 {
-  "absolutecinema.menu.beat_zoom_tip": "Your view narrows a little on each beat of the screen you look at. Follows FOV Effects; never in VR",
+  "absolutecinema.menu.beat_zoom_tip": "Your view narrows a little on each beat of the screen you look at. Only for you",
   "absolutecinema.menu.beat_zoom_off": "Beat zoom: off",
   "absolutecinema.menu.beat_zoom_on": "Beat zoom: on",
   "absolutecinema.screen.up_next": "Up next",
@@ -117,7 +117,7 @@
   "absolutecinema.menu.open_tip": "Plays this link on the screen for everyone",
   "absolutecinema.menu.vote_tip": "You have no rights here: this starts a vote among players nearby",
   "absolutecinema.menu.clear": "Clear",
-  "absolutecinema.menu.clear_tip": "Removes what plays from the screen for everyone",
+  "absolutecinema.menu.clear_tip": "Removes what plays and the whole queue, for everyone",
   "absolutecinema.menu.seek_solo": "%s / %s (only you)",
   "absolutecinema.menu.solo": "Watch on my own",
   "absolutecinema.menu.solo_tip": "Pause and seek only for yourself; others go on",

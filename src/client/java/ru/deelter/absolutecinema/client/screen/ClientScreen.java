@@ -34,8 +34,12 @@ public final class ClientScreen {
 	public final float[] glowColor = {1F, 0.84F, 0F};
 	public float glowLevel;
 	/** For the bounce: the loudness's slow average, and the last beat, decaying. */
-	public float beatAverage;
 	public float beat;
+	/** Beat detection: the recent peak loudness, the last normalised level, the average rise, the last beat. */
+	public float peak = 0.05F;
+	public float lastNorm;
+	public float riseAverage = 0.01F;
+	public long lastBeatAt;
 	public long glowFrameAt;
 	/** When this client last asked the server to send this screen again. */
 	public long resyncAt;

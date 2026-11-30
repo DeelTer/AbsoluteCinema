@@ -1,7 +1,6 @@
 package ru.deelter.absolutecinema.mixin.client;
 
 import net.minecraft.client.Camera;
-import net.minecraft.client.Minecraft;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
@@ -14,7 +13,7 @@ public class CameraFovMixin {
 
 	@Inject(method = "calculateFov", at = @At("RETURN"), cancellable = true)
 	private void absolutecinema$beatZoom(float partialTick, CallbackInfoReturnable<Float> cir) {
-		float zoom = Immersion.zoom(Minecraft.getInstance().options.fovEffectScale().get());
+		float zoom = Immersion.zoom();
 		if (zoom > 0F) {
 			cir.setReturnValue(cir.getReturnValueF() * (1F - zoom));
 		}

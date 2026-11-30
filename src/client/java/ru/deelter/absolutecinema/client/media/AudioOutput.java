@@ -93,7 +93,7 @@ final class AudioOutput implements AutoCloseable {
 		framesQueued += frames;
 	}
 
-	/** How loud what plays right now is, 0..1. */
+	/** How loud what plays right now is: the raw RMS, 0..1 (mastered music sits high; the renderer adapts). */
 	public float level() {
 		long now = playedFrames;
 		float best = 0F;
@@ -106,7 +106,7 @@ final class AudioOutput implements AutoCloseable {
 				}
 			}
 		}
-		return Math.min(1F, best * 3.5F);
+		return Math.min(1F, best);
 	}
 
 	private void run() {
