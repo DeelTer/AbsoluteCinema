@@ -104,6 +104,7 @@ public final class PaperGameTest implements FabricClientGameTest {
 			} catch (RuntimeException ignored) {
 				// no strong beat in time: the picture shows what there is
 			}
+			context.waitTicks(2);
 			context.takeScreenshot("cinema-dance-floor");
 			context.runOnClient(mc -> ru.deelter.absolutecinema.client.config.ClientConfig.get().audioGlow =
 					ru.deelter.absolutecinema.client.config.ClientConfig.AudioGlow.GLOW);

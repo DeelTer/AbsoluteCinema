@@ -243,7 +243,7 @@ public final class ScreenRenderer {
 				ru.deelter.absolutecinema.client.Immersion.offerBeat(own.beat);
 				// a soft base from the music, a flash on each beat
 				ru.deelter.absolutecinema.client.Immersion.offerDance(shown.sideColors,
-						Math.min(1F, own.glowLevel * 0.25F + own.beat * 0.75F));
+						Math.min(1F, own.glowLevel * 0.35F + own.beat * 0.4F), own.beat, own.lastBeatAt);
 			}
 		}
 		if (ClientConfig.get().audioGlow == ClientConfig.AudioGlow.OFF || level < 0.02F) {

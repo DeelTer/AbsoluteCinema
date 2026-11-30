@@ -186,7 +186,7 @@ public final class CinemaMenu extends Screen {
 		ClientConfig config = ClientConfig.get();
 		String volumeKey = target.info.id().toString();
 		addRenderableWidget(new AbstractSliderButton(left + half + 4, y, half, 20, Component.empty(),
-				config.screenVolumes.getOrDefault(volumeKey, 100) / 200.0) {
+				config.screenVolumes.getOrDefault(volumeKey, 100) / 300.0) {
 			{
 				updateMessage();
 				setTooltip(Tooltip.create(Component.translatable("absolutecinema.menu.screen_volume_tip")));
@@ -194,12 +194,12 @@ public final class CinemaMenu extends Screen {
 
 			@Override
 			protected void updateMessage() {
-				setMessage(Component.translatable("absolutecinema.menu.screen_volume", Math.round(value * 200)));
+				setMessage(Component.translatable("absolutecinema.menu.screen_volume", Math.round(value * 300)));
 			}
 
 			@Override
 			protected void applyValue() {
-				int percent = (int) Math.round(value * 200);
+				int percent = (int) Math.round(value * 300);
 				if (percent == 100) {
 					config.screenVolumes.remove(volumeKey);
 				} else {

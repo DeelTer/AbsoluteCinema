@@ -50,11 +50,27 @@ public final class Immersion {
 		beatBuilding = Math.max(beatBuilding, beat);
 	}
 
-	public static void offerDance(float[][] colors, float level) {
-		if (level > danceLevelBuilding) {
-			danceLevelBuilding = level;
+	private static float danceBeatBuilding;
+	private static long danceBeatAtBuilding;
+	private static float danceBeat;
+	private static long danceBeatAt;
+
+	/** The looked-at screen's colours, its steady level, its current beat and when that beat began. */
+	public static void offerDance(float[][] colors, float level, float beat, long beatAt) {
+		if (level > danceLevelBuilding || beat > danceBeatBuilding) {
+			danceLevelBuilding = Math.max(danceLevelBuilding, level);
 			danceBuilding = colors;
+			danceBeatBuilding = beat;
+			danceBeatAtBuilding = beatAt;
 		}
+	}
+
+	public static float danceBeat() {
+		return ClientConfig.get().audioGlow == ClientConfig.AudioGlow.DANCE ? danceBeat : 0F;
+	}
+
+	public static long danceBeatAt() {
+		return danceBeatAt;
 	}
 
 	/** Start of drawing the screens: what the last frame gathered becomes what the camera and the HUD use. */
@@ -63,8 +79,11 @@ public final class Immersion {
 		beatBuilding = 0F;
 		danceColors = danceBuilding;
 		danceLevel = danceLevelBuilding;
+		danceBeat = danceBeatBuilding;
+		danceBeatAt = danceBeatAtBuilding;
 		danceBuilding = null;
 		danceLevelBuilding = 0F;
+		danceBeatBuilding = 0F;
 	}
 
 	public static float danceLevel() {

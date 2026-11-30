@@ -169,7 +169,7 @@ public final class ClientConfig {
 		}
 		screenVolumes = screenVolumes == null ? new java.util.LinkedHashMap<>()
 				: new java.util.LinkedHashMap<>(screenVolumes);
-		screenVolumes.replaceAll((id, percent) -> Math.clamp(percent, 0, 200));
+		screenVolumes.replaceAll((id, percent) -> Math.clamp(percent, 0, 300));
 		// personal screens get a new id each time: keep the file from growing without end
 		if (screenVolumes.size() > 200) {
 			var keep = new java.util.LinkedHashMap<String, Integer>();
