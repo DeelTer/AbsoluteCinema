@@ -8,7 +8,9 @@
 		"MinecraftMixin",
 		"MouseHandlerMixin",
 		"SoundEngineMixin",
-		"LightmapMixin"
+		"LightmapMixin",
+		"SkyMixin",
+		"FogMixin"
 	],
 	"injectors": {
 		"defaultRequire": 1

@@ -11,8 +11,8 @@ import ru.deelter.absolutecinema.client.config.ClientConfig;
  */
 public final class Immersion {
 
-	/** At full immersion: how much of the world's light goes (0.85 leaves 15 %) and how much quieter. */
-	private static final float MAX_DARKNESS = 0.85F;
+	/** At full immersion: how much of the world's and the sky's light goes (0.95 leaves 5 %) and how much quieter. */
+	private static final float MAX_DARKNESS = 0.95F;
 	private static final float MAX_QUIETER = 0.85F;
 
 	private static float level;
