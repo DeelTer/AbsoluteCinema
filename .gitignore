@@ -22,3 +22,16 @@
 # virtual machine crash logs, see http://www.java.com/en/download/help/error_hotspot.xml
 hs_err_pid*
 replay_pid*
+
+# Gradle and build outputs
+.gradle/
+build/
+plugin/build/
+
+# Local game and server runs (worlds, logs, downloaded Paper, test media)
+run/
+run-*/
+plugin/run/
+
+# the Gradle wrapper must be in the repository for gradlew to work
+!gradle/wrapper/gradle-wrapper.jar
