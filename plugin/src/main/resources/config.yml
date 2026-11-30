@@ -72,9 +72,12 @@ relay:
 sources:
   # Allow links to any site (the file is downloaded and re-encoded by the server, players never get the original)
   direct-links: true
-  # Highest video resolution to download. 720 looks the same on an in-game screen as 1080 and is half the
-  # download, disk and traffic to players. The mod decodes 720p by default too
-  max-height: 720
+  # Highest video resolution to download. On an in-game screen 480 looks close to 720 at a third less traffic;
+  # raise it for big screens watched up close
+  max-height: 480
+  # Highest video bitrate in kbit/s. Each player downloads this times what they watch: 1200 is about 9 MB a
+  # minute. Videos with no stream under the cap use the smallest one there is. 0 = no cap
+  max-video-kbps: 1200
   # Longest media to download, in minutes
   max-duration-minutes: 240
   # Largest file to download, in megabytes

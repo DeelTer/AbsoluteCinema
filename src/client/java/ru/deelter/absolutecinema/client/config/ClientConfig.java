@@ -30,7 +30,7 @@ public final class ClientConfig {
 	/** 0..500 % on top of the game's Jukebox/Note Blocks volume. */
 	public int volume = 100;
 	/** Height of the decoded picture: 360, 480, 720 or 1080. Lower = less CPU and GPU. */
-	public int quality = 720;
+	public int quality = 480;
 	/** Frames per second decoded. */
 	public int fps = 30;
 	/** Screens farther than this are not played (their sound would be silent anyway). */
@@ -41,6 +41,8 @@ public final class ClientConfig {
 	/** Layout of this file; older ones are brought up to date on load. */
 	public int version = 2;
 	// files without "version" are from 1.0.0 and get migrated on load
+	/** Draw a screen through the blocks it partly stands in. Off: blocks hide it like anything else. */
+	public boolean seeThroughBlocks = false;
 	/** Names over screens with nothing on them. */
 	public boolean screenLabels = true;
 	/** Let FFmpeg decode on the GPU where it can. */
@@ -61,6 +63,8 @@ public final class ClientConfig {
 	public boolean clearCacheOnStart = true;
 	/** Highest download speed in megabits per second. 0 = automatic: three times the video's own bitrate. */
 	public int downloadLimitMbps = 0;
+	/** Seconds downloaded ahead of playback. Less saves traffic when you leave early, more rides out hiccups. */
+	public int bufferAheadSeconds = 90;
 	/** Screens played at once, nearest first. Each costs a decoder and a texture. */
 	public int maxActive = 4;
 	/** Show screens other players put up. */
@@ -90,7 +94,7 @@ public final class ClientConfig {
 	public int qualityHeight() {
 		return switch (quality) {
 			case 360, 480, 720, 1080 -> quality;
-			default -> 720;
+			default -> 480;
 		};
 	}
 
@@ -126,6 +130,7 @@ public final class ClientConfig {
 		cacheMb = Math.clamp(cacheMb, 256, 65536);
 		cacheKeepMinutes = Math.clamp(cacheKeepMinutes, 1, 10080);
 		downloadLimitMbps = Math.clamp(downloadLimitMbps, 0, 1000);
+		bufferAheadSeconds = Math.clamp(bufferAheadSeconds, 10, 3600);
 		maxActive = Math.clamp(maxActive, 1, 16);
 		if (hiddenOwners == null) {
 			hiddenOwners = new java.util.HashSet<>();

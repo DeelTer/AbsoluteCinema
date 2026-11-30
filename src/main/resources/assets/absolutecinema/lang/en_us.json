@@ -100,5 +100,7 @@
   "key.absolutecinema.remove": "Remove the screen in your hand",
   "key.absolutecinema.remove_alt": "Remove the screen in your hand (2)",
   "absolutecinema.menu.link_now_or_later": "Paste a link now or later",
-  "absolutecinema.live": "● LIVE"
+  "absolutecinema.live": "● LIVE",
+  "absolutecinema.config.see_through": "Screens through blocks",
+  "absolutecinema.config.see_through.tip": "A screen partly inside blocks is drawn through them"
 }

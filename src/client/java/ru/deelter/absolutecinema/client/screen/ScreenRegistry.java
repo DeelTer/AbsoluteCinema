@@ -230,8 +230,9 @@ public final class ScreenRegistry {
 		long serverNow = link.clock().isReady() ? link.clock().toServer(localNow) : -1;
 		float master = mc.options.getFinalSoundSourceVolume(SoundSource.RECORDS);
 		if (mc.level != null && mc.level.getGameTime() % 10 == 0) {
+			boolean check = ClientConfig.get().seeThroughBlocks;
 			for (ClientScreen screen : screens.values()) {
-				screen.inBlocks = screen.insideBlocks(mc.level);
+				screen.inBlocks = check && screen.insideBlocks(mc.level);
 			}
 		}
 
@@ -264,13 +265,20 @@ public final class ScreenRegistry {
 				screen.download = screen.media.live() ? MediaCache.INSTANCE.live(relay.resolve(screen.media.file()))
 						: MediaCache.INSTANCE.acquire(relay.resolve(screen.media.file()), screen.media.durationNanos());
 			}
-			if (screen.download != null && screen.download.error() != null && !screen.download.complete()
-					&& mc.level != null && mc.level.getGameTime() % 200 == 0) {
+			if (screen.download != null && screen.download.failed() && mc.level != null
+					&& mc.level.getGameTime() % 200 == 0) {
 				// a failed download: let go and start a fresh one
 				disposePlayer(screen);
 				MediaCache.INSTANCE.release(screen.download);
 				screen.download = MediaCache.INSTANCE.acquire(relay.resolve(screen.media.file()),
 						screen.media.durationNanos());
+			}
+			if (screen.download != null && !screen.media.live()) {
+				// the download keeps only a stretch ahead of where playback is, not the whole file
+				long playhead = screen.player != null ? screen.player.position()
+						: screen.solo != null ? screen.solo.positionAt(localNow)
+						: serverNow >= 0 ? screen.timeline.positionAt(serverNow) : -1;
+				screen.download.playhead(playhead);
 			}
 			boolean wanted = config.playback && ffmpeg != null && serverNow >= 0 && screen.download != null
 					&& active.contains(screen);

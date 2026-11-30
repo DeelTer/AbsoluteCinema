@@ -100,5 +100,7 @@
   "key.absolutecinema.remove": "Убрать экран в руке",
   "key.absolutecinema.remove_alt": "Убрать экран в руке (2)",
   "absolutecinema.menu.link_now_or_later": "Введите ссылку сейчас или позже",
-  "absolutecinema.live": "● В ЭФИРЕ"
+  "absolutecinema.live": "● В ЭФИРЕ",
+  "absolutecinema.config.see_through": "Экран сквозь блоки",
+  "absolutecinema.config.see_through.tip": "Экран, частично вошедший в блоки, рисуется сквозь них"
 }

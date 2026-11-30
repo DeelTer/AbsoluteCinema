@@ -2,6 +2,7 @@
 <project version="4">
   <component name="ProjectModuleManager">
     <modules>
+      <module fileurl="file://$PROJECT_DIR$/.idea/modules/absolutecinema.iml" filepath="$PROJECT_DIR$/.idea/modules/absolutecinema.iml" />
       <module fileurl="file://$PROJECT_DIR$/.idea/modules/absolutecinema.client.iml" filepath="$PROJECT_DIR$/.idea/modules/absolutecinema.client.iml" />
       <module fileurl="file://$PROJECT_DIR$/.idea/modules/absolutecinema.gametest.iml" filepath="$PROJECT_DIR$/.idea/modules/absolutecinema.gametest.iml" />
       <module fileurl="file://$PROJECT_DIR$/.idea/modules/absolutecinema.main.iml" filepath="$PROJECT_DIR$/.idea/modules/absolutecinema.main.iml" />

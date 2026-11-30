@@ -66,8 +66,12 @@ public final class MediaCache {
 		/** Renamed from .part to its final name; on Windows that waits until no reader holds the part open. */
 		volatile boolean moved;
 		volatile boolean cancelled;
+		/** The download thread gave up after several failures in a row: a new one may start. */
+		volatile boolean failed;
 		volatile String error;
 		volatile long lastUsedNanos = System.nanoTime();
+		/** Where playback is or will be, media nanoseconds; -1 before anyone knows. Downloads stay near it. */
+		volatile long playheadNanos = -1;
 		/** Screens using it: when it drops to zero the download stops. */
 		final AtomicInteger users = new AtomicInteger();
 		/** A live stream: never downloaded, always read from the relay. */
@@ -86,8 +90,43 @@ public final class MediaCache {
 			return complete;
 		}
 
+		/** Tells the download where playback is, so it fetches only the next stretch, not the whole file. */
+		public void playhead(long nanos) {
+			playheadNanos = nanos;
+		}
+
+		/** The byte where media time {@code nanos} roughly is: the file is close enough to constant bitrate. */
+		long byteAt(long nanos) {
+			if (total <= 0 || durationNanos <= 0) {
+				return Long.MAX_VALUE;
+			}
+			return (long) (total * Math.clamp((double) nanos / durationNanos, 0.0, 1.0));
+		}
+
+		/** How far the download may go now: up to the playhead plus the buffer ahead. */
+		long allowedBytes() {
+			if (total <= 0 || durationNanos <= 0) {
+				return Long.MAX_VALUE;
+			}
+			long ahead = Math.max(10, ClientConfig.get().bufferAheadSeconds) * 1_000_000_000L;
+			long from = Math.max(0, playheadNanos);
+			return Math.min(total, byteAt(from + ahead) + (1L << 20));
+		}
+
+		/**
+		 * A late joiner far into the film: downloading from the start would fetch what nobody watches. Playback
+		 * then reads the relay directly for its range, see {@link LocalStream}.
+		 */
+		boolean playheadOutOfReach() {
+			return playheadNanos > 0 && byteAt(playheadNanos) > downloaded + LocalStream.WAIT_AHEAD;
+		}
+
 		public String error() {
 			return error;
+		}
+
+		public boolean failed() {
+			return failed;
 		}
 
 		/** @return 0..1, the share downloaded */
@@ -132,7 +171,9 @@ public final class MediaCache {
 	/** A screen starts using this file: download it if needed. */
 	public Download acquire(URI uri, long durationNanos) {
 		Download download = downloads.compute(uri.toString(), (key, existing) -> {
-			if (existing != null && !existing.cancelled && existing.error == null) {
+			// reuse unless it was stopped, gave up, or its finished file was cleaned away meanwhile
+			if (existing != null && !existing.cancelled && !existing.failed
+					&& (!existing.complete || Files.isRegularFile(existing.bytes()))) {
 				return existing;
 			}
 			Download fresh = new Download(uri, folder.resolve(name(uri)), hash(uri.toString()), durationNanos, false);
@@ -196,16 +237,29 @@ public final class MediaCache {
 		try {
 			Files.createDirectories(folder);
 			trim();
-			for (int attempt = 0; attempt < 6 && !download.complete && !download.cancelled; attempt++) {
+			int failures = 0;
+			while (!download.complete && !download.cancelled && failures < 6) {
+				if (download.total > 0 && (download.downloaded >= download.allowedBytes() || download.playheadOutOfReach())) {
+					// far enough ahead, or nothing useful to fetch from here: wait without holding a connection
+					Thread.sleep(500);
+					continue;
+				}
+				long before = download.downloaded;
 				try {
 					fetch(download);
 				} catch (IOException e) {
 					download.error = e.getMessage();
-					Thread.sleep(1000L << Math.min(attempt, 4));
+					failures = download.downloaded > before ? 1 : failures + 1;
+					Thread.sleep(1000L << Math.min(failures, 4));
+					continue;
 				}
+				failures = 0;
+				download.error = null;
 			}
 			if (download.complete) {
 				download.error = null;
+			} else if (!download.cancelled) {
+				download.failed = true;
 			}
 		} catch (InterruptedException e) {
 			Thread.currentThread().interrupt();
@@ -255,6 +309,12 @@ public final class MediaCache {
 					if (download.cancelled) {
 						return;
 					}
+					if (download.downloaded >= download.allowedBytes()) {
+						// far enough ahead of playback: close, and come back when it moves on
+						out.write(buffer, 0, read);
+						download.downloaded += read;
+						return;
+					}
 					out.write(buffer, 0, read);
 					out.flush();
 					download.downloaded += read;
@@ -270,7 +330,7 @@ public final class MediaCache {
 					}
 				}
 			}
-			if (download.total > 0 && download.downloaded != download.total) {
+			if (download.total > 0 && download.downloaded < download.total) {
 				throw new IOException("download cut short");
 			}
 			download.complete = true;
@@ -320,6 +380,7 @@ public final class MediaCache {
 			for (Download download : downloads.values()) {
 				moveFinished(download);
 			}
+			downloads.values().removeIf(d -> d.users.get() <= 0 && d.complete && !Files.isRegularFile(d.bytes()));
 			long keep = Duration.ofMinutes(Math.max(1, ClientConfig.get().cacheKeepMinutes)).toMillis();
 			long now = System.currentTimeMillis();
 			List<Path> files;

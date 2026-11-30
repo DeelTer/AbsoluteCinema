@@ -44,6 +44,9 @@ final class ConfigScreen {
 				.setEnumNameProvider(v -> Component.translatable("absolutecinema.config.timeline."
 						+ v.name().toLowerCase()))
 				.setSaveConsumer(v -> config.timeline = v).build());
+		playback.addEntry(entry.startBooleanToggle(text("see_through"), config.seeThroughBlocks)
+				.setDefaultValue(defaults.seeThroughBlocks).setTooltip(tip("see_through"))
+				.setSaveConsumer(v -> config.seeThroughBlocks = v).build());
 		playback.addEntry(entry.startBooleanToggle(text("screen_labels"), config.screenLabels)
 				.setDefaultValue(defaults.screenLabels).setSaveConsumer(v -> config.screenLabels = v).build());
 

@@ -60,11 +60,9 @@ final class YtDlp {
 			command.addAll(List.of("--js-runtimes", runtime + ":" + deno));
 		}
 		if (audioOnly) {
-			command.addAll(List.of("-f", "ba[ext=m4a]/ba/b", "-x", "--audio-format", "m4a"));
+			command.addAll(List.of("-f", "ba[ext=m4a][abr<=?160]/ba[ext=m4a]/ba/b", "-x", "--audio-format", "m4a"));
 		} else {
-			int h = settings.maxHeight();
-			command.addAll(List.of("-f",
-					"bv*[height<=" + h + "][vcodec^=avc1]+ba[ext=m4a]/bv*[height<=" + h + "]+ba/b[height<=" + h + "]/b",
+			command.addAll(List.of("-f", videoFormat(settings.maxHeight(), settings.maxVideoKbps()),
 					"--merge-output-format", "mp4", "--remux-video", "mp4"));
 		}
 		if (!settings.proxy().isBlank()) {
@@ -121,6 +119,26 @@ final class YtDlp {
 			}
 		}
 		return new Result(media, thumbnail, json);
+	}
+
+	/**
+	 * Smallest-file choices first: H.264 within the height and bitrate cap with AAC of at most 128 kbit/s, then any
+	 * codec within the caps, then the caps relaxed one by one, so something always plays. What players download is
+	 * the bitrate times what they watch, so the cap matters more than the resolution.
+	 */
+	static String videoFormat(int height, int kbps) {
+		String h = "[height<=" + height + "]";
+		String rate = kbps > 0 ? "[tbr<=?" + kbps + "]" : "";
+		String smallAudio = "ba[ext=m4a][abr<=?160]";
+		return String.join("/",
+				"bv*" + h + "[vcodec^=avc1]" + rate + "+" + smallAudio,
+				"bv*" + h + "[vcodec^=avc1]" + rate + "+ba",
+				"bv*" + h + rate + "+" + smallAudio,
+				"bv*" + h + rate + "+ba",
+				"bv*" + h + "[vcodec^=avc1]+ba[ext=m4a]",
+				"b" + h,
+				"bv*" + h + "+ba",
+				"b");
 	}
 
 	private static double number(String value) {

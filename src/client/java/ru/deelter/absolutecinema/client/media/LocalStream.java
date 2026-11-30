@@ -28,8 +28,8 @@ final class LocalStream {
 
 	private static final Pattern RANGE = Pattern.compile("bytes=(\\d+)-(\\d*)");
 	private static final Pattern PATH = Pattern.compile("/s/([0-9a-f]{24})");
-	/** Further ahead than this is fetched from the relay instead of waited for. */
-	private static final long WAIT_AHEAD = 24L << 20;
+	/** Further ahead than this (about 40 s of a capped video) is fetched from the relay instead of waited for. */
+	static final long WAIT_AHEAD = 4L << 20;
 	private static final long STALL_NANOS = 60_000_000_000L;
 
 	private final MediaCache cache;

@@ -29,7 +29,7 @@ class LiveIntegrationTest {
 		tools.prepare(new ToolManager.Settings(true, 24, List.of("https://github.com"), new EnumMap<>(Tool.class),
 				List.of(), ""), false).get(15, TimeUnit.MINUTES);
 		ImportSettings settings = new ImportSettings(true, System.getProperty("cinema.proxy", ""), "", 480, 600,
-				256L << 20, "youtube", 1, 1, 480);
+				256L << 20, "youtube", 1, 1, 480, 1200);
 		MediaSource source = MediaSource.parse(System.getProperty("cinema.live", "https://www.youtube.com/watch?v=jfKfPfyJRdk"), true);
 		try (MediaImporter importer = new MediaImporter(LoggerFactory.getLogger("import"), tools,
 				new MediaLibrary(relay.resolve("media"), 2048L << 20), Set::of, settings)) {
