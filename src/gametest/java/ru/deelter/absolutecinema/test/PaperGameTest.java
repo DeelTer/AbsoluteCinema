@@ -110,6 +110,21 @@ public final class PaperGameTest implements FabricClientGameTest {
 					ru.deelter.absolutecinema.client.config.ClientConfig.AudioGlow.GLOW);
 			log("over 5 s: " + beats[0] + " beats, fov " + fov[0] + " .. " + fov[1]);
 
+			step("beat saber");
+			context.runOnClient(mc -> ru.deelter.absolutecinema.client.game.BeatSaber.toggle());
+			int most = 0;
+			for (int i = 0; i < 6; i++) {
+				context.waitTicks(10);
+				String state = context.computeOnClient(mc -> ru.deelter.absolutecinema.client.game.BeatSaber.state());
+				most = Math.max(most, Integer.parseInt(state.substring(0, state.indexOf(' '))));
+				log("beat saber: " + state);
+			}
+			context.takeScreenshot("cinema-beatsaber");
+			context.runOnClient(mc -> ru.deelter.absolutecinema.client.game.BeatSaber.toggle());
+			if (most > 5) {
+				throw new AssertionError("beat saber spams: " + most + " blocks at once");
+			}
+
 			step("in step with the server");
 			long worst = 0;
 			for (int i = 0; i < Integer.getInteger("cinema.test.samples", 5); i++) {

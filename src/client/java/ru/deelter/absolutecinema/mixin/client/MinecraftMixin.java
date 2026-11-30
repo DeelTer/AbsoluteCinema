@@ -52,4 +52,20 @@ public class MinecraftMixin {
 			ci.cancel();
 		}
 	}
+
+	/** Beat Saber: a left click is a swing at the blocks, not an attack on the world. */
+	@Inject(method = "startAttack", at = @At("HEAD"), cancellable = true)
+	private void absolutecinema$beatSaberSwing(org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable<Boolean> cir) {
+		if (ru.deelter.absolutecinema.client.game.BeatSaber.on()) {
+			ru.deelter.absolutecinema.client.game.BeatSaber.swing();
+			cir.setReturnValue(false);
+		}
+	}
+
+	@Inject(method = "continueAttack", at = @At("HEAD"), cancellable = true)
+	private void absolutecinema$beatSaberHold(boolean down, CallbackInfo ci) {
+		if (ru.deelter.absolutecinema.client.game.BeatSaber.on()) {
+			ci.cancel();
+		}
+	}
 }

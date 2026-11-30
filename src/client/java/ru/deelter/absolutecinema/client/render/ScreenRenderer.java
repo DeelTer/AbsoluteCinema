@@ -90,6 +90,7 @@ public final class ScreenRenderer {
 			poseStack.popPose();
 		}
 		seeThrough = false;
+		ru.deelter.absolutecinema.client.game.BeatSaber.render(output, camera, poseStack);
 		for (ClientScreen screen : ScreenRegistry.INSTANCE.vanishing()) {
 			seeThrough = false;
 			poseStack.pushPose();
@@ -233,6 +234,9 @@ public final class ScreenRenderer {
 		float level = glowLevel(own, shown, now);
 		// a screen you hear and look at may zoom the view on its beat
 		var player = Minecraft.getInstance().player;
+		if (player != null && own.center().distanceTo(player.getEyePosition()) <= own.info.hearRadius()) {
+			ru.deelter.absolutecinema.client.game.BeatSaber.offerBeat(own.beat, own.lastBeatAt, own.glowLevel);
+		}
 		if (player != null) {
 			net.minecraft.world.phys.Vec3 eye = player.getEyePosition();
 			net.minecraft.world.phys.Vec3 toScreen = own.center().subtract(eye);
@@ -244,6 +248,9 @@ public final class ScreenRenderer {
 				// a soft base from the music, a flash on each beat
 				ru.deelter.absolutecinema.client.Immersion.offerDance(shown.sideColors,
 						Math.min(1F, own.glowLevel * 0.35F + own.beat * 0.4F), own.beat, own.lastBeatAt);
+				if (shown.flashAt != 0) {
+					ru.deelter.absolutecinema.client.Immersion.offerFlash(shown.flashAt, shown.flashColor);
+				}
 			}
 		}
 		if (ClientConfig.get().audioGlow == ClientConfig.AudioGlow.OFF || level < 0.02F) {

@@ -1,4 +1,8 @@
 {
+  "absolutecinema.beatsaber.on": "Beat Saber! Бей красные блоки в бит, пригибайся под дубовыми балками, перепрыгивай низкие. Ещё раз — выключить",
+  "absolutecinema.beatsaber.off": "Beat Saber выключен",
+  "absolutecinema.beatsaber.score": "Очки: %s",
+  "absolutecinema.beatsaber.combo": "Серия %s · лучшая %s · промахи %s",
   "absolutecinema.menu.glow.dance": "Подсветка: танцпол",
   "absolutecinema.menu.beat_zoom_tip": "Обзор чуть сужается на каждом ударе экрана, на который ты смотришь. Только для тебя",
   "absolutecinema.menu.beat_zoom_off": "Зум на битах: выкл",

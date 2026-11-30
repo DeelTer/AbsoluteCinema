@@ -65,6 +65,27 @@ public final class Immersion {
 		}
 	}
 
+	private static long flashAtBuilding;
+	private static float[] flashColorBuilding;
+	private static long flashAt;
+	private static float[] flashColor;
+
+	/** A flash seen on the looked-at screen. */
+	public static void offerFlash(long at, float[] color) {
+		if (at > flashAtBuilding) {
+			flashAtBuilding = at;
+			flashColorBuilding = color.clone();
+		}
+	}
+
+	public static long flashAt() {
+		return flashAt;
+	}
+
+	public static float[] flashColor() {
+		return flashColor;
+	}
+
 	public static float danceBeat() {
 		return ClientConfig.get().audioGlow == ClientConfig.AudioGlow.DANCE ? danceBeat : 0F;
 	}
@@ -80,6 +101,10 @@ public final class Immersion {
 		danceColors = danceBuilding;
 		danceLevel = danceLevelBuilding;
 		danceBeat = danceBeatBuilding;
+		if (flashAtBuilding > flashAt) {
+			flashAt = flashAtBuilding;
+			flashColor = flashColorBuilding;
+		}
 		danceBeatAt = danceBeatAtBuilding;
 		danceBuilding = null;
 		danceLevelBuilding = 0F;

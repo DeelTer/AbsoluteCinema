@@ -22,6 +22,12 @@ final class ClientCinemaCommand {
 		return ClientCommands.literal("cinemaclient")
 				.executes(c -> status(c.getSource(), link))
 				.then(ClientCommands.literal("status").executes(c -> status(c.getSource(), link)))
+				.then(ClientCommands.literal("beatsaber").executes(c -> {
+					boolean on = ru.deelter.absolutecinema.client.game.BeatSaber.toggle();
+					c.getSource().sendFeedback(Component.translatable(on
+							? "absolutecinema.beatsaber.on" : "absolutecinema.beatsaber.off"));
+					return 1;
+				}))
 				.then(ClientCommands.literal("reconnect").executes(c -> {
 					link.reconnect();
 					c.getSource().sendFeedback(Component.translatable("absolutecinema.command.reconnect"));

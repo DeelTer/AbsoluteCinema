@@ -45,6 +45,7 @@ public final class DanceFloor {
 			}
 		}
 		waves.removeIf(wave -> now - wave.startNanos() > WAVE_NANOS);
+		flash(graphics, now);
 		if ((level < 0.03F || colors == null) && waves.isEmpty()) {
 			return;
 		}
@@ -78,6 +79,33 @@ public final class DanceFloor {
 			// and the edge itself flashes as the wave leaves
 			band(graphics, wave.colors(), width, height, halfW, halfH, 0F, 0.02F, fade * (1F - age) / 2F);
 		}
+	}
+
+	private static final long FLASH_NANOS = 200_000_000L;
+	/** At most one flash a second, never more than 65 % opaque: a cut through white, not a strobe. */
+	private static final long FLASH_GAP = 1_000_000_000L;
+	private static final float FLASH_ALPHA = 165F;
+	private static long flashShownFrom;
+	private static long flashSeen;
+
+	private static void flash(GuiGraphicsExtractor graphics, long now) {
+		if (Immersion.danceLevel() <= 0F && Immersion.danceBeat() <= 0F
+				&& ru.deelter.absolutecinema.client.config.ClientConfig.get().audioGlow
+				!= ru.deelter.absolutecinema.client.config.ClientConfig.AudioGlow.DANCE) {
+			return;
+		}
+		long at = Immersion.flashAt();
+		if (at != flashSeen && now - at < FLASH_NANOS && now - flashShownFrom > FLASH_GAP) {
+			flashShownFrom = now;
+		}
+		flashSeen = at;
+		float age = (float) (now - flashShownFrom) / FLASH_NANOS;
+		float[] color = Immersion.flashColor();
+		if (age >= 1F || color == null) {
+			return;
+		}
+		float alpha = (1F - age) * FLASH_ALPHA;
+		graphics.fill(0, 0, graphics.guiWidth(), graphics.guiHeight(), color(color, alpha));
 	}
 
 	/** One band at depth {@code t0..t1} (0 edge, 1 middle) on all four sides, each in its colour. */

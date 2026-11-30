@@ -35,6 +35,7 @@ public final class ScreenTextures {
 		if (width <= 0 || height <= 0 || pixels.capacity() < width * height * 4) {
 			return;
 		}
+		detectFlash(screen, pixels, width, height);
 		float r = 0, g = 0, b = 0;
 		int count = 0;
 		for (int gy = 1; gy <= 4; gy++) {
@@ -69,6 +70,38 @@ public final class ScreenTextures {
 		c[0] += (r / 255F - c[0]) * 0.1F;
 		c[1] += (g / 255F - c[1]) * 0.1F;
 		c[2] += (b / 255F - c[2]) * 0.1F;
+	}
+
+	/**
+	 * A flash: the whole picture turns nearly one colour and much brighter than the frame before, as in a cut
+	 * through white. Same 24 points: their mean brightness against the last frame's, and how far apart they are.
+	 */
+	private static void detectFlash(ClientScreen screen, java.nio.ByteBuffer pixels, int width, int height) {
+		float sum = 0, sumSq = 0, r = 0, g = 0, b = 0;
+		int count = 0;
+		for (int gy = 1; gy <= 4; gy++) {
+			for (int gx = 1; gx <= 6; gx++) {
+				int at = (height * gy / 5 * width + width * gx / 7) * 4;
+				float pr = (pixels.get(at) & 0xFF) / 255F, pg = (pixels.get(at + 1) & 0xFF) / 255F;
+				float pb = (pixels.get(at + 2) & 0xFF) / 255F;
+				float luma = 0.3F * pr + 0.59F * pg + 0.11F * pb;
+				sum += luma;
+				sumSq += luma * luma;
+				r += pr;
+				g += pg;
+				b += pb;
+				count++;
+			}
+		}
+		float mean = sum / count;
+		float spread = (float) Math.sqrt(Math.max(0, sumSq / count - mean * mean));
+		if (mean > 0.6F && spread < 0.08F && mean - screen.lastBrightness > 0.3F) {
+			screen.flashAt = System.nanoTime();
+			screen.flashColor[0] = r / count;
+			screen.flashColor[1] = g / count;
+			screen.flashColor[2] = b / count;
+		}
+		screen.lastBrightness = mean;
 	}
 
 	/** Colour of each side of the picture: a column of points near the left and right, a row near top and bottom. */
