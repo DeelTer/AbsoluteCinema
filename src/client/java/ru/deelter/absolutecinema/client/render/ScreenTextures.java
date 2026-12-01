@@ -207,6 +207,7 @@ public final class ScreenTextures {
 	private static byte[] fetch(URI uri) {
 		try {
 			HttpURLConnection connection = (HttpURLConnection) uri.toURL().openConnection();
+			ru.deelter.absolutecinema.client.net.RelayAuth.apply(connection);
 			connection.setInstanceFollowRedirects(false);
 			connection.setConnectTimeout(8000);
 			connection.setReadTimeout(15000);

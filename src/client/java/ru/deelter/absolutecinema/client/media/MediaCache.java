@@ -367,6 +367,7 @@ public final class MediaCache {
 	private void fetch(Download download) throws IOException, InterruptedException {
 		long have = Files.isRegularFile(download.part) ? Files.size(download.part) : 0;
 		HttpURLConnection connection = (HttpURLConnection) download.uri.toURL().openConnection();
+		ru.deelter.absolutecinema.client.net.RelayAuth.apply(connection);
 		connection.setInstanceFollowRedirects(false);
 		connection.setConnectTimeout(10_000);
 		connection.setReadTimeout(30_000);

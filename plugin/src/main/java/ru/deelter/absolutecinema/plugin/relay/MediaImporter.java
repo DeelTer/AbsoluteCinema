@@ -273,7 +273,8 @@ public final class MediaImporter implements AutoCloseable {
 				}
 				audioOnly = !probe.video();
 				// a picture: no sound and no length to speak of
-				boolean still = probe.video() && !probe.audio() && probe.durationNanos() < 1_000_000_000L;
+				// a picture format, not just a short silent clip: an MP4 or GIF of a second is still a video
+				boolean still = probe.image() && !probe.audio() && probe.durationNanos() < 1_000_000_000L;
 				media = work.resolve(audioOnly ? "out.m4a" : "out.mp4");
 				if (still) {
 					ffmpeg.stillVideo(raw, media, settings.maxHeight(), settings.imageSeconds(), pictureMusic());

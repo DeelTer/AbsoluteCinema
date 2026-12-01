@@ -12,6 +12,8 @@ final class Ffmpeg {
 
 	private static final Pattern DURATION = Pattern.compile("Duration: (\\d+):(\\d{2}):(\\d{2})\\.(\\d{2})");
 	private static final Pattern VIDEO_STREAM = Pattern.compile("Stream #\\d+:\\d+.*?: Video: .*");
+	/** Picture formats: such a stream is shown as a still for a while; a short clip (a GIF as MP4) is a video. */
+	private static final Pattern IMAGE_CODEC = Pattern.compile("Video: (png|mjpeg|webp|bmp|tiff|qoi)\\b");
 	private static final Pattern AUDIO_STREAM = Pattern.compile("Stream #\\d+:\\d+.*?: Audio: .*");
 
 	private final Path executable;
@@ -21,7 +23,10 @@ final class Ffmpeg {
 	}
 
 	/** What a file holds, read from what FFmpeg says about its input. */
-	record Probe(long durationNanos, boolean video, boolean audio, boolean attachedPicture) {
+	/**
+	 * @param image the video stream is a picture format (PNG, JPEG, WebP, BMP, TIFF): a still image, not a clip
+	 */
+	record Probe(long durationNanos, boolean video, boolean audio, boolean attachedPicture, boolean image) {
 	}
 
 	Probe probe(Path file) throws IOException {
@@ -48,16 +53,18 @@ final class Ffmpeg {
 		}
 		boolean video = false;
 		boolean picture = false;
+		boolean image = false;
 		for (String line : text.split("\\R")) {
 			if (VIDEO_STREAM.matcher(line).find()) {
 				if (line.contains("(attached pic)")) {
 					picture = true;
 				} else {
 					video = true;
+					image |= IMAGE_CODEC.matcher(line).find();
 				}
 			}
 		}
-		return new Probe(duration, video, AUDIO_STREAM.matcher(text).find(), picture);
+		return new Probe(duration, video, AUDIO_STREAM.matcher(text).find(), picture, image);
 	}
 
 	/** Moves the index to the front, so players can start before the whole file arrives. No re-encoding. */

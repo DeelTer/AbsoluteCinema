@@ -65,6 +65,7 @@ final class ClientCinemaCommand {
 						String result;
 						try {
 							var connection = (java.net.HttpURLConnection) relay.resolve("media/").toURL().openConnection();
+							ru.deelter.absolutecinema.client.net.RelayAuth.apply(connection);
 							connection.setConnectTimeout(5000);
 							connection.setReadTimeout(5000);
 							connection.setRequestMethod("HEAD");

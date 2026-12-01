@@ -38,6 +38,25 @@ public final class ClientRegistry implements PluginMessageListener, Listener {
 	/** Told about a version mismatch this connection already. */
 	private final Set<UUID> mismatched = ConcurrentHashMap.newKeySet();
 	private final java.util.Map<UUID, Long> lastHello = new ConcurrentHashMap<>();
+	/** Each modded player's relay token, and the reverse, for the relay's check. */
+	private final java.util.Map<UUID, String> tokens = new ConcurrentHashMap<>();
+	private final Set<String> liveTokens = ConcurrentHashMap.newKeySet();
+	private static final java.security.SecureRandom RANDOM = new java.security.SecureRandom();
+
+	private String tokenFor(Player player) {
+		return tokens.computeIfAbsent(player.getUniqueId(), id -> {
+			byte[] bytes = new byte[24];
+			RANDOM.nextBytes(bytes);
+			String token = java.util.HexFormat.of().formatHex(bytes);
+			liveTokens.add(token);
+			return token;
+		});
+	}
+
+	/** Whether a token belongs to a player online now. */
+	public boolean validToken(String token) {
+		return liveTokens.contains(token);
+	}
 	private final Map<UUID, Window> windows = new ConcurrentHashMap<>();
 	private ScreenManager screens;
 
@@ -184,6 +203,8 @@ public final class ClientRegistry implements PluginMessageListener, Listener {
 		send(player, Protocol.S_RELAY, out -> {
 			out.writeInt(plugin.getRelay() == null ? 0 : plugin.getRelay().port());
 			Wire.writeString(out, plugin.getConfig().getString("relay.public-host", ""));
+			// appended: older mods stop reading before it
+			Wire.writeString(out, tokenFor(player));
 		});
 	}
 
@@ -205,6 +226,10 @@ public final class ClientRegistry implements PluginMessageListener, Listener {
 		modded.remove(id);
 		mismatched.remove(id);
 		lastHello.remove(id);
+		String token = tokens.remove(id);
+		if (token != null) {
+			liveTokens.remove(token);
+		}
 	}
 
 	@EventHandler

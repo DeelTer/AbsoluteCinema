@@ -160,6 +160,7 @@ final class LocalStream {
 	private static void fromRelay(MediaCache.Download download, long start, long end, OutputStream out)
 			throws IOException {
 		HttpURLConnection connection = (HttpURLConnection) download.uri.toURL().openConnection();
+		ru.deelter.absolutecinema.client.net.RelayAuth.apply(connection);
 		connection.setInstanceFollowRedirects(false);
 		connection.setConnectTimeout(10_000);
 		connection.setReadTimeout(30_000);

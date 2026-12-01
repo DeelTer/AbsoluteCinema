@@ -114,6 +114,10 @@ final class NativeInstaller {
 		for (int attempt = 1; attempt <= tries; attempt++) {
 			long have = Files.isRegularFile(pending) ? Files.size(pending) : 0;
 			HttpURLConnection connection = (HttpURLConnection) uri.toURL().openConnection();
+			// the relay wants the token; a build's own site ignores it
+			if (!redirects) {
+				RelayAuth.apply(connection);
+			}
 			// release pages redirect to their file storage; the relay never redirects
 			connection.setInstanceFollowRedirects(redirects);
 			connection.setUseCaches(false);

@@ -167,7 +167,15 @@ public final class ServerLink {
 					clock.addSample(sentAt, in.readLong(), receivedAt);
 					DownloadPacing.INSTANCE.samplePing(receivedAt - sentAt, receivedAt);
 				}
-				case Protocol.S_RELAY -> relay(in.readInt(), Wire.readString(in));
+				case Protocol.S_RELAY -> {
+					int port = in.readInt();
+					String host = Wire.readString(in);
+					// a newer plugin appends the relay token
+					RelayAuth.set(in.available() > 0 ? Wire.readString(in) : "");
+					ru.deelter.absolutecinema.client.Debug.log("relay announced: port {}, token {}", port,
+							!RelayAuth.ffmpegHeaders().isEmpty() ? "received" : "none (older plugin)");
+					relay(port, host);
+				}
 				case Protocol.S_RESET -> screens.clear();
 				case Protocol.S_MENU -> {
 					boolean open = in.readBoolean();
@@ -329,6 +337,7 @@ public final class ServerLink {
 	}
 
 	private void reset() {
+		RelayAuth.set("");
 		mismatchShown = false;
 		relay = null;
 		connected = false;

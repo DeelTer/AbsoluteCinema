@@ -55,6 +55,17 @@ public final class MediaRelay implements AutoCloseable {
 	/** Who may download at all; by default only addresses of players online. */
 	private volatile java.util.function.Predicate<java.net.InetAddress> allowed = address -> true;
 	private volatile int perAddressLimit = 4;
+	/** A player's relay token, sent by the mod in {@link #TOKEN_HEADER}: lets them in whatever address they come from. */
+	private volatile java.util.function.Predicate<String> validToken = token -> false;
+	public static final String TOKEN_HEADER = "X-Cinema-Token";
+
+	/**
+	 * Accept the players' tokens besides their addresses: a player whose game and HTTP connections leave through
+	 * different addresses (a VPN for one, a provider with many public addresses) is otherwise refused.
+	 */
+	public void acceptTokens(java.util.function.Predicate<String> validToken) {
+		this.validToken = validToken;
+	}
 
 	public MediaRelay(Path root, String bindHost, int port, int maxConnections) throws IOException {
 		this.root = root.toAbsolutePath().normalize();
@@ -92,7 +103,9 @@ public final class MediaRelay implements AutoCloseable {
 	private void serve(HttpExchange exchange) throws IOException {
 		try (exchange) {
 			java.net.InetAddress address = exchange.getRemoteAddress().getAddress();
-			if (address == null || !allowed.test(address)) {
+			String token = exchange.getRequestHeaders().getFirst(TOKEN_HEADER);
+			boolean tokenOk = token != null && !token.isBlank() && validToken.test(token.strip());
+			if (address == null || !tokenOk && !allowed.test(address)) {
 				exchange.sendResponseHeaders(403, -1);
 				return;
 			}

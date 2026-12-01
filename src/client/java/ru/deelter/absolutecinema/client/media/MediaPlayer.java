@@ -128,6 +128,15 @@ public final class MediaPlayer implements AutoCloseable {
 			restart(paused || playAtLocal > now ? target : target + lead, paused, playAtLocal);
 			return;
 		}
+		// the decoders gave up long before the end (the file wasn't there yet, the relay refused): try again
+		// every few seconds instead of staying silent and black until the next video
+		if (ended() && durationNanos > 0 && target < durationNanos - 2_000_000_000L
+				&& now - lastSeekLocal > 5_000_000_000L) {
+			ru.deelter.absolutecinema.client.Debug.log("decoders stopped at {} ms of {} ms: starting them again",
+					position() / 1_000_000, durationNanos / 1_000_000);
+			restart(paused ? target : target + lead, paused, 0);
+			return;
+		}
 		if (playAtLocal > now) {
 			// scheduled start: sit on the first frame, the audio thread starts on the exact moment
 			if (Math.abs(position() - target) > 50_000_000L) {
