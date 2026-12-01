@@ -20,6 +20,7 @@ public final class DownloadPacing {
 	}
 
 	public synchronized void samplePing(long rtt, long now) {
+		lastRtt = rtt;
 		if (rtt <= 0 || rtt > TimeUnit.SECONDS.toNanos(15)) return;
 		boolean idle = lastRead == 0 || now - lastRead > TimeUnit.SECONDS.toNanos(4);
 		if (baseline == 0 || rtt < baseline) baseline = rtt;
@@ -68,7 +69,21 @@ public final class DownloadPacing {
 		return (position - playhead) / bitrate < 15 ? bitrate * 1.1 : 0;
 	}
 
+	/** Bytes the cinema read off the network since the last report, for the debug log. */
+	private long bytesSinceReport;
+	private long lastRtt;
+
+	/** Every few seconds in debug mode: rate, ping and how far the pacing backed off. */
+	public synchronized String report(double seconds) {
+		String line = String.format(java.util.Locale.ROOT, "network: %d KB/s by the cinema, ping %d ms (calm %d ms), pace %.0f %%",
+				Math.round(bytesSinceReport / 1024.0 / Math.max(0.1, seconds)), lastRtt / 1_000_000,
+				baseline / 1_000_000, pingFactor * 100);
+		bytesSinceReport = 0;
+		return line;
+	}
+
 	synchronized long reserveGlobal(long now, int bytes, long limit) {
+		bytesSinceReport += bytes;
 		lastRead = now;
 		if (limit <= 0) {
 			nextLimitedRead = now;

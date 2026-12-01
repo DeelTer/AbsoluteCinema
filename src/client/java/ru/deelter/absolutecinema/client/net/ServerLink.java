@@ -53,6 +53,7 @@ public final class ServerLink {
 	private static final int HELLO_SLOW_TICKS = 100;
 	/** When this connection began, for the diagnosis. */
 	private long joinedAt;
+	private int reportTicks;
 
 	/** What the server lets this player do from the menu. */
 	public record Rights(boolean admin, boolean control, boolean ownScreens, boolean votes) {
@@ -121,6 +122,10 @@ public final class ServerLink {
 				}
 			}
 			return;
+		}
+		if (ru.deelter.absolutecinema.client.Debug.on() && ++reportTicks >= 100) {
+			reportTicks = 0;
+			ru.deelter.absolutecinema.client.Debug.log(DownloadPacing.INSTANCE.report(5.0));
 		}
 		if (--ticksToProbe <= 0) {
 			send(Protocol.C_PING, out -> out.writeLong(System.nanoTime()));
