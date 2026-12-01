@@ -125,6 +125,7 @@ public final class PaperGameTest implements FabricClientGameTest {
 				throw new AssertionError("beat saber spams: " + most + " blocks at once");
 			}
 
+			context.runOnClient(mc -> ru.deelter.absolutecinema.client.config.ClientConfig.get().debug = true);
 			step("in step with the server");
 			long worst = 0;
 			for (int i = 0; i < Integer.getInteger("cinema.test.samples", 5); i++) {

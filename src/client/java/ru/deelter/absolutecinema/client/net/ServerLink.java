@@ -125,7 +125,7 @@ public final class ServerLink {
 		}
 		if (ru.deelter.absolutecinema.client.Debug.on() && ++reportTicks >= 100) {
 			reportTicks = 0;
-			ru.deelter.absolutecinema.client.Debug.log(DownloadPacing.INSTANCE.report(5.0));
+			ru.deelter.absolutecinema.client.DebugSnapshot.log(mc, this);
 		}
 		if (--ticksToProbe <= 0) {
 			send(Protocol.C_PING, out -> out.writeLong(System.nanoTime()));

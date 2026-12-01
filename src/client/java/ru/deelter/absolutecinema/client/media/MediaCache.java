@@ -124,10 +124,14 @@ public final class MediaCache {
 			long average = (long) (total * Math.clamp((double) nanos / durationNanos, 0.0, 1.0));
 			long at = readByte;
 			long when = readAtPlayhead;
-			if (at <= 0 || when <= 1_000_000_000L) {
+			// only once playback is well under way: early on the decoders' read-ahead (seconds of audio) over a
+			// second or two of playback looks like a file many times denser than it is, and everything would
+			// count as needed now, downloaded at full speed
+			if (at <= 0 || when <= 10_000_000_000L) {
 				return average;
 			}
-			double rate = Math.max((double) total / durationNanos, (double) at / when);
+			double averageRate = (double) total / durationNanos;
+			double rate = Math.clamp((double) at / when, averageRate, averageRate * 3);
 			long measured = (long) (at + (nanos - when) * rate);
 			return Math.clamp(Math.max(average, measured), 0, total);
 		}
@@ -162,6 +166,24 @@ public final class MediaCache {
 
 		public String error() {
 			return error;
+		}
+
+		/** One line for the debug snapshot. */
+		public String debugLine() {
+			long playheadByte = byteAt(Math.max(0, playheadNanos));
+			long aheadBytes = downloaded - playheadByte;
+			double byteRate = total > 0 && durationNanos > 0 ? (double) total / (durationNanos / 1e9) : 0;
+			return String.format(java.util.Locale.ROOT,
+					"download %s/%s (%s), %s; playhead at byte %s (read %s), buffered %s s ahead; window to %s%s%s",
+					mb(downloaded), mb(total), complete ? "complete" : failed ? "FAILED" : cancelled ? "cancelled"
+							: "running", pausedWhy == null ? "fetching" : "waiting: " + pausedWhy, mb(playheadByte),
+					mb(readByte), byteRate > 0 ? String.format(java.util.Locale.ROOT, "%.1f", aheadBytes / byteRate) : "?",
+					mb(allowedBytes()), error == null ? "" : "; last error: " + error, live ? "; live" : "");
+		}
+
+		private static String mb(long bytes) {
+			return bytes < 0 ? "?" : bytes == Long.MAX_VALUE ? "all"
+					: String.format(java.util.Locale.ROOT, "%.2f MB", bytes / 1048576.0);
 		}
 
 		public boolean failed() {
@@ -333,6 +355,12 @@ public final class MediaCache {
 				// the cleaner takes it later
 			}
 		}
+	}
+
+	/** The cache's disk budget, for the debug snapshot. */
+	public String budgetLine() {
+		return String.format(java.util.Locale.ROOT, "cache %.0f of %d MB, %d downloads", budget.usedBytes() / 1048576.0,
+				ClientConfig.get().cacheMb, downloads.size());
 	}
 
 	private void fetch(Download download) throws IOException, InterruptedException {

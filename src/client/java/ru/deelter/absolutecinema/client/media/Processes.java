@@ -9,7 +9,7 @@ import java.util.concurrent.ConcurrentHashMap;
  * Every FFmpeg the mod starts. A child process outlives the game when the game is killed or crashes, so they are
  * all destroyed by a shutdown hook too, not only when a screen closes them.
  */
-final class Processes {
+public final class Processes {
 
 	private static final Set<Process> RUNNING = ConcurrentHashMap.newKeySet();
 
@@ -18,6 +18,12 @@ final class Processes {
 	}
 
 	private Processes() {
+	}
+
+	/** FFmpeg processes alive right now, for the debug snapshot. */
+	public static int running() {
+		RUNNING.removeIf(process -> !process.isAlive());
+		return RUNNING.size();
 	}
 
 	static Process start(List<String> command) throws IOException {

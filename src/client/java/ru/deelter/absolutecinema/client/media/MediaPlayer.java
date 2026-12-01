@@ -93,6 +93,14 @@ public final class MediaPlayer implements AutoCloseable {
 		return audio == null || paused ? new long[0] : audio.beatsAhead();
 	}
 
+	/** One line for the debug snapshot: position, state, speed, decoders. */
+	public String debugLine() {
+		return String.format(java.util.Locale.ROOT, "player at %.2f s, %s, speed %.3f, lead %d ms, video %s, audio %s%s",
+				position() / 1e9, paused ? "paused" : "playing", rate, lead / 1_000_000,
+				audioOnly ? "none" : video == null ? "OFF" : "on", audio == null ? "OFF" : ended() ? "ended" : "on",
+				error == null ? "" : "; error: " + error);
+	}
+
 	public boolean audioOnly() {
 		return audioOnly;
 	}

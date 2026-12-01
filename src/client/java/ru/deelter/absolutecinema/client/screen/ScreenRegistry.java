@@ -118,6 +118,8 @@ public final class ScreenRegistry {
 				|| !media.cover().isEmpty() && !MediaInfo.safePath(media.cover())) {
 			return;
 		}
+		ru.deelter.absolutecinema.client.Debug.log("server: screen '{}' gets '{}' ({} s, {}), generation {}",
+				screen.info.name(), media.title(), media.durationNanos() / 1_000_000_000L, media.file(), generation);
 		dispose(screen);
 		screen.generation = generation;
 		screen.media = media;
@@ -148,6 +150,12 @@ public final class ScreenRegistry {
 			missed(screen, generation);
 			return;
 		}
+		if (screen.phase != phase || screen.timeline.paused() != timeline.paused()
+				|| Math.abs(screen.timeline.anchorPositionNanos() - timeline.anchorPositionNanos()) > 1_000_000_000L) {
+			ru.deelter.absolutecinema.client.Debug.log("server: screen '{}' {} -> {}, at {} s{}", screen.info.name(),
+					screen.phase, phase, timeline.anchorPositionNanos() / 1_000_000_000L,
+					timeline.paused() ? ", paused" : "");
+		}
 		screen.phase = phase;
 		screen.timeline = timeline;
 	}
@@ -162,6 +170,11 @@ public final class ScreenRegistry {
 	}
 
 	public void status(UUID id, ScreenStatus status, float progress) {
+		ClientScreen known = screens.get(id);
+		if (known != null && known.status != status) {
+			ru.deelter.absolutecinema.client.Debug.log("server: screen '{}' status {} -> {}", known.info.name(),
+					known.status, status);
+		}
 		ClientScreen screen = screens.get(id);
 		if (screen != null) {
 			screen.status = status;
