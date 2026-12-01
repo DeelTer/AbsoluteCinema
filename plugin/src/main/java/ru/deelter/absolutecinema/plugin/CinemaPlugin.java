@@ -77,15 +77,7 @@ public final class CinemaPlugin extends JavaPlugin {
 		getServer().getMessenger().registerOutgoingPluginChannel(this, Protocol.CHANNEL);
 		getServer().getPluginManager().registerEvents(clients, this);
 		getServer().getScheduler().runTaskTimer(this, screens::tick, 1L, 1L);
-		getServer().getScheduler().runTaskTimer(this, () -> {
-			java.util.Set<java.net.InetAddress> addresses = new java.util.HashSet<>();
-			for (var player : getServer().getOnlinePlayers()) {
-				if (player.getAddress() != null) {
-					addresses.add(player.getAddress().getAddress());
-				}
-			}
-			playerAddresses = java.util.Set.copyOf(addresses);
-		}, 1L, 20L);
+		getServer().getScheduler().runTaskTimer(this, this::refreshAddresses, 1L, 20L);
 
 		// imports nobody played for relay.keep-days go, once an hour, off the main thread
 		getServer().getScheduler().runTaskTimerAsynchronously(this, () -> {
@@ -183,6 +175,17 @@ public final class CinemaPlugin extends JavaPlugin {
 			relay.close();
 			relay = null;
 		}
+	}
+
+	/** Who may download from the relay: the addresses of the players online. Every second, and on a greeting. */
+	public void refreshAddresses() {
+		java.util.Set<java.net.InetAddress> addresses = new java.util.HashSet<>();
+		for (var player : getServer().getOnlinePlayers()) {
+			if (player.getAddress() != null) {
+				addresses.add(player.getAddress().getAddress());
+			}
+		}
+		playerAddresses = java.util.Set.copyOf(addresses);
 	}
 
 	public void reload() {

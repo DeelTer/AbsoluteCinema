@@ -133,6 +133,8 @@ public final class ClientRegistry implements PluginMessageListener, Listener {
 			}
 		}
 		lastHello.put(player.getUniqueId(), now);
+		// the player may download from now on: not a second later, when the relay first asks
+		plugin.refreshAddresses();
 		send(player, Protocol.S_HELLO, out -> out.writeInt(Protocol.VERSION));
 		advertiseRelay(player);
 		if (screens != null) {

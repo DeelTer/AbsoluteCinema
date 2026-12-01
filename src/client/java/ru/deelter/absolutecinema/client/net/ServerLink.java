@@ -99,6 +99,7 @@ public final class ServerLink {
 	}
 
 	private void tick(Minecraft mc) {
+		ru.deelter.absolutecinema.client.media.MediaPlayer.watchWindow(mc);
 		if (mc.getConnection() == null) {
 			return;
 		}

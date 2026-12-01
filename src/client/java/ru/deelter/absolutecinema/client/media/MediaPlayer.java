@@ -319,16 +319,13 @@ public final class MediaPlayer implements AutoCloseable {
 		long position = position();
 		VideoDecoder.Frame frame = video.take(position);
 		long now = System.nanoTime();
-		// the game drew nothing for a while (minimised): only then is a stale picture the renderer's fault
-		if (lastFrameCall != 0 && now - lastFrameCall > 1_000_000_000L) {
-			idleUntil = now + 5_000_000_000L;
-		}
-		lastFrameCall = now;
+		// only after the window was minimised is a stale picture the renderer's fault; a slow download is not
+		boolean idle = now - minimisedAt < 5_000_000_000L;
 		// the game was minimised: nothing took frames, the decoder stopped while the sound went on. Rather than
 		// race through every frame it missed, start the picture again where the sound is.
 		// a decoder starved by the network is not helped by a restart: it reads the header again and opens yet
 		// another connection, so the picture restarts only after the game stopped drawing
-		if (frame != null && !paused && !live && now < idleUntil && position - frame.ptsNanos() > VIDEO_BEHIND
+		if (frame != null && !paused && !live && idle && position - frame.ptsNanos() > VIDEO_BEHIND
 				&& now - lastSeekLocal > SETTLE && now - videoRestartedAt > VIDEO_RESTART_GAP) {
 			videoRestartedAt = now;
 			ru.deelter.absolutecinema.client.Debug.log("picture {} ms behind the sound, restarting it at {} ms",
@@ -341,8 +338,15 @@ public final class MediaPlayer implements AutoCloseable {
 	private static final long VIDEO_BEHIND = 1_000_000_000L;
 	private static final long VIDEO_RESTART_GAP = 3_000_000_000L;
 	private long videoRestartedAt;
-	private long lastFrameCall;
-	private long idleUntil;
+	/** When the game window was last seen minimised, by {@link #watchWindow}. */
+	private static volatile long minimisedAt = Long.MIN_VALUE / 2;
+
+	/** Each client tick: notes when the window is minimised, the one case a picture restart helps. */
+	public static void watchWindow(net.minecraft.client.Minecraft mc) {
+		if (mc.getWindow().isIconified()) {
+			minimisedAt = System.nanoTime();
+		}
+	}
 
 	/** The picture alone starts again at {@code at}; the sound plays on untouched. */
 	private void restartVideo(long at) {
