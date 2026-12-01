@@ -75,7 +75,39 @@ public final class BeatSaber {
 	/** The block's arrival: it pops into its lane, growing and spinning in, before the steady approach. */
 	private static final long JUMP_IN_NANOS = 250_000_000L;
 	private static final long MIN_FLIGHT = 350_000_000L;
-	public static final int MAX_NOTES = 7;
+	public static final int MAX_NOTES = 10;
+
+	/**
+	 * How hard it plays. Chill: fewer blocks, still on the beat, slower, no aiming. Normal: a block per beat, the
+	 * one you look at is the one you hit. Hard: denser, faster, lanes wider and at three heights, aim closer.
+	 */
+	public enum Mode {
+		CHILL(450_000_000L, 4, 2_000_000_000L, 0.6, 0.0, 7_000_000_000L, -1.0),
+		NORMAL(240_000_000L, 7, 1_600_000_000L, 0.65, 0.0, 4_000_000_000L, 0.75),
+		HARD(170_000_000L, 10, 1_300_000_000L, 0.85, 0.4, 3_000_000_000L, 0.85);
+
+		final long gap;
+		final int maxNotes;
+		final long flight;
+		final double laneSpread;
+		final double heightSpread;
+		final long obstacleGap;
+		/** Cosine of the widest angle between your view and a block you can hit; -1 for anywhere. */
+		final double aim;
+
+		Mode(long gap, int maxNotes, long flight, double laneSpread, double heightSpread, long obstacleGap,
+		     double aim) {
+			this.gap = gap;
+			this.maxNotes = maxNotes;
+			this.flight = flight;
+			this.laneSpread = laneSpread;
+			this.heightSpread = heightSpread;
+			this.obstacleGap = obstacleGap;
+			this.aim = aim;
+		}
+	}
+
+	private static Mode mode = Mode.NORMAL;
 	private static final long MIN_GAP = 240_000_000L;
 	/** A hit counts this early before its beat... */
 	private static final long HIT_WINDOW = 100_000_000L;
@@ -97,6 +129,9 @@ public final class BeatSaber {
 	private static int lastLane = -1;
 
 	private static long lastObstacle;
+	/** The first beat given a block since starting: bars come only after a warm-up. */
+	private static long firstBeat = Long.MIN_VALUE;
+	private static final long WARM_UP = 8_000_000_000L;
 	private static int score;
 	private static int combo;
 	private static int best;
@@ -109,6 +144,10 @@ public final class BeatSaber {
 	}
 
 	/** Blocks in the air and the score, for tests. */
+	public static Mode mode() {
+		return mode;
+	}
+
 	public static String state() {
 		return notes.size() + " in the air, score " + score + ", combo " + combo + ", missed " + missed;
 	}
@@ -119,7 +158,15 @@ public final class BeatSaber {
 
 	/** @return whether it is on now */
 	public static boolean toggle() {
-		on = !on;
+		return play(on ? null : mode);
+	}
+
+	/** Starts in this mode, or stops with null; picking the mode it already plays stops it too. */
+	public static boolean play(Mode chosen) {
+		on = chosen != null && !(on && chosen == mode);
+		if (chosen != null) {
+			mode = chosen;
+		}
 		resetNotes(null, null);
 		laneYaw = Float.NaN;
 		score = 0;
@@ -140,6 +187,7 @@ public final class BeatSaber {
 		notes.clear();
 		lastScheduledBeat = Long.MIN_VALUE / 2;
 		lastObstacle = Long.MIN_VALUE / 2;
+		firstBeat = Long.MIN_VALUE;
 		lastLane = -1;
 	}
 
@@ -169,7 +217,7 @@ public final class BeatSaber {
 			long offset = now - note.hitTime;
 			boolean inWindow = offset >= -HIT_WINDOW && offset <= LATE_WINDOW;
 			long error = Math.abs(offset);
-			if (!note.done && note.kind == Kind.HIT && inWindow && error < bestError) {
+			if (!note.done && note.kind == Kind.HIT && inWindow && error < bestError && aimedAt(mc, note, now)) {
 				best = note;
 				bestError = error;
 			}
@@ -177,6 +225,9 @@ public final class BeatSaber {
 		if (best == null) {
 			return;
 		}
+		long offset = now - best.hitTime;
+		judgement = Math.abs(offset) <= 35_000_000L ? "perfect" : Math.abs(offset) <= 80_000_000L ? "good"
+				: offset < 0 ? "early" : "late";
 		best.done = true;
 		combo++;
 		BeatSaber.best = Math.max(BeatSaber.best, combo);
@@ -196,7 +247,21 @@ public final class BeatSaber {
 	}
 
 	/** The arm's swing: one argument in 26.2, three in 26.3; whichever this game has. */
+	private static java.lang.reflect.Method swingMethod;
+	private static boolean swingLooked;
+
 	private static void swingArm(Minecraft mc) {
+		if (swingLooked) {
+			if (swingMethod != null) {
+				try {
+					swingMethod.invoke(mc.player, InteractionHand.MAIN_HAND);
+				} catch (ReflectiveOperationException | RuntimeException ignored) {
+					// no animation then
+				}
+			}
+			return;
+		}
+		swingLooked = true;
 		for (java.lang.reflect.Method method : net.minecraft.world.entity.LivingEntity.class.getMethods()) {
 			if (!method.getName().equals("swing") || method.getParameterCount() == 0
 					|| method.getParameterTypes()[0] != InteractionHand.class) {
@@ -204,6 +269,7 @@ public final class BeatSaber {
 			}
 			try {
 				if (method.getParameterCount() == 1) {
+					swingMethod = method;
 					method.invoke(mc.player, InteractionHand.MAIN_HAND);
 					return;
 				}
@@ -213,12 +279,27 @@ public final class BeatSaber {
 		}
 	}
 
+	/** In normal and hard you hit the block you look at: within the mode's angle of your view. */
+	private static boolean aimedAt(Minecraft mc, Note note, long now) {
+		if (mode.aim <= -1.0) {
+			return true;
+		}
+		Vec3 eye = mc.player.getEyePosition();
+		Vec3 to = note.position(now).subtract(eye);
+		double length = to.length();
+		return length < 0.01 || to.scale(1 / length).dot(mc.player.getViewVector(1F)) >= mode.aim;
+	}
+
+	/** What the last block earned, shown under the score for a moment. */
+	private static String judgement = "";
+
 	private static void feedback(boolean good) {
 		feedbackAt = System.nanoTime();
 		feedbackGood = good;
 	}
 
 	private static void fail() {
+		judgement = "miss";
 		combo = 0;
 		missed++;
 		Minecraft.getInstance().getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.NOTE_BLOCK_BASS.value(),
@@ -251,10 +332,10 @@ public final class BeatSaber {
 			long wallTime = System.nanoTime();
 			for (long beat : player.beatsAhead()) {
 				long lead = beat - now;
-				if (lead > FLIGHT_NANOS || notes.size() >= MAX_NOTES) {
+				if (lead > mode.flight || notes.size() >= mode.maxNotes) {
 					break;
 				}
-				if (lead >= MIN_FLIGHT && beat - lastScheduledBeat >= MIN_GAP) {
+				if (lead >= MIN_FLIGHT && beat - lastScheduledBeat >= mode.gap) {
 					spawn(mc, wallTime, beat, calm);
 					lastScheduledBeat = beat;
 				}
@@ -295,7 +376,11 @@ public final class BeatSaber {
 		Vec3 feet = mc.player.position();
 		Kind kind = Kind.HIT;
 		// obstacles only in calmer moments, and not too often
-		if (calm < 0.4F && beat - lastObstacle > OBSTACLE_GAP && random.nextFloat() < 0.6F) {
+		if (firstBeat == Long.MIN_VALUE) {
+			firstBeat = beat;
+		}
+		if (beat - firstBeat > WARM_UP && calm < 0.4F && beat - lastObstacle > mode.obstacleGap
+				&& random.nextFloat() < 0.6F) {
 			kind = random.nextBoolean() ? Kind.DUCK : Kind.JUMP;
 			lastObstacle = beat;
 		}
@@ -307,14 +392,15 @@ public final class BeatSaber {
 			lastLane = lane;
 		}
 		Vec3 target = switch (kind) {
-			case HIT -> eye.add(forward.scale(2.8)).add(right.scale((lane - 1) * 0.65)).add(0, -0.35, 0);
+			case HIT -> eye.add(forward.scale(2.8)).add(right.scale((lane - 1) * mode.laneSpread))
+					.add(0, -0.35 + (mode.heightSpread > 0 ? (random.nextInt(3) - 1) * mode.heightSpread : 0), 0);
 			case DUCK -> eye.add(0, -0.05, 0);
 			case JUMP -> feet.add(0, 0.2, 0);
 		};
 		Vec3 from = target.add(forward.scale(SPAWN_DISTANCE));
 		// the player's own latency correction: headphones and sound cards differ
 		long offset = ru.deelter.absolutecinema.client.config.ClientConfig.get().beatSaberOffsetMs * 1_000_000L;
-		notes.add(new Note(kind, from, target, yaw, beat + offset, FLIGHT_NANOS));
+		notes.add(new Note(kind, from, target, yaw, beat + offset, mode.flight));
 	}
 
 	private static void judge(Minecraft mc, long now) {
@@ -469,5 +555,14 @@ public final class BeatSaber {
 		graphics.centeredText(mc.font, Component.translatable("absolutecinema.beatsaber.score", score), x, 8, color);
 		graphics.centeredText(mc.font, Component.translatable("absolutecinema.beatsaber.combo", combo, best, missed),
 				x, 20, 0xFFC7B9A6);
+		if (since < 500_000_000L && !judgement.isEmpty()) {
+			int tone = switch (judgement) {
+				case "perfect" -> 0xFFFFD700;
+				case "good" -> 0xFF55FF55;
+				case "miss" -> 0xFFFF5555;
+				default -> 0xFFFFAA55;
+			};
+			graphics.centeredText(mc.font, Component.translatable("absolutecinema.beatsaber." + judgement), x, 34, tone);
+		}
 	}
 }

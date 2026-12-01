@@ -1,4 +1,13 @@
 {
+  "absolutecinema.beatsaber.mode": "Beat Saber: %s. Бей красные блоки в бит (смотри на тот, по которому бьёшь), пригибайся под балками, перепрыгивай низкие. Та же команда ещё раз — выключить",
+  "absolutecinema.beatsaber.mode.chill": "спокойно",
+  "absolutecinema.beatsaber.mode.normal": "нормально",
+  "absolutecinema.beatsaber.mode.hard": "сложно",
+  "absolutecinema.beatsaber.perfect": "Идеально!",
+  "absolutecinema.beatsaber.good": "Хорошо",
+  "absolutecinema.beatsaber.early": "Рано",
+  "absolutecinema.beatsaber.late": "Поздно",
+  "absolutecinema.beatsaber.miss": "Мимо",
   "absolutecinema.beatsaber.offset": "Сдвиг Beat Saber: %s мс (плюс — блоки прилетают позже)",
   "absolutecinema.beatsaber.duck": "⬇ Пригнись! (Shift)",
   "absolutecinema.beatsaber.jump": "⬆ Прыгай!",

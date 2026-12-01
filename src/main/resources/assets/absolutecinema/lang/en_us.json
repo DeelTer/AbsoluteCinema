@@ -1,4 +1,13 @@
 {
+  "absolutecinema.beatsaber.mode": "Beat Saber: %s. Hit the red blocks on the beat (look at the one you hit), sneak under oak bars, jump over low ones. The same command again stops it",
+  "absolutecinema.beatsaber.mode.chill": "chill",
+  "absolutecinema.beatsaber.mode.normal": "normal",
+  "absolutecinema.beatsaber.mode.hard": "hard",
+  "absolutecinema.beatsaber.perfect": "Perfect!",
+  "absolutecinema.beatsaber.good": "Good",
+  "absolutecinema.beatsaber.early": "Early",
+  "absolutecinema.beatsaber.late": "Late",
+  "absolutecinema.beatsaber.miss": "Miss",
   "absolutecinema.beatsaber.offset": "Beat Saber offset: %s ms (blocks later if positive)",
   "absolutecinema.beatsaber.duck": "⬇ Sneak! (Shift)",
   "absolutecinema.beatsaber.jump": "⬆ Jump!",

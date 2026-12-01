@@ -18,6 +18,14 @@ final class ClientCinemaCommand {
 	private ClientCinemaCommand() {
 	}
 
+	private static int beatSaber(FabricClientCommandSource source, ru.deelter.absolutecinema.client.game.BeatSaber.Mode mode) {
+		boolean on = ru.deelter.absolutecinema.client.game.BeatSaber.play(mode);
+		source.sendFeedback(on ? Component.translatable("absolutecinema.beatsaber.mode",
+				Component.translatable("absolutecinema.beatsaber.mode." + mode.name().toLowerCase(java.util.Locale.ROOT)))
+				: Component.translatable("absolutecinema.beatsaber.off"));
+		return 1;
+	}
+
 	static LiteralArgumentBuilder<FabricClientCommandSource> build(ServerLink link) {
 		return ClientCommands.literal("cinemaclient")
 				.executes(c -> status(c.getSource(), link))
@@ -27,7 +35,13 @@ final class ClientCinemaCommand {
 					c.getSource().sendFeedback(Component.translatable(on
 							? "absolutecinema.beatsaber.on" : "absolutecinema.beatsaber.off"));
 					return 1;
-				}).then(ClientCommands.literal("offset").then(ClientCommands.argument("ms",
+				}).then(ClientCommands.literal("chill").executes(c -> beatSaber(c.getSource(),
+						ru.deelter.absolutecinema.client.game.BeatSaber.Mode.CHILL)))
+				.then(ClientCommands.literal("normal").executes(c -> beatSaber(c.getSource(),
+						ru.deelter.absolutecinema.client.game.BeatSaber.Mode.NORMAL)))
+				.then(ClientCommands.literal("hard").executes(c -> beatSaber(c.getSource(),
+						ru.deelter.absolutecinema.client.game.BeatSaber.Mode.HARD)))
+				.then(ClientCommands.literal("offset").then(ClientCommands.argument("ms",
 						com.mojang.brigadier.arguments.IntegerArgumentType.integer(-500, 500)).executes(c -> {
 					var config = ru.deelter.absolutecinema.client.config.ClientConfig.get();
 					config.beatSaberOffsetMs = com.mojang.brigadier.arguments.IntegerArgumentType.getInteger(c, "ms");

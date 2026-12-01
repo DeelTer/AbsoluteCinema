@@ -73,26 +73,25 @@ public final class DanceFloor {
 		for (int side = 0; side < 4; side++) {
 			light[side] = bright(base[side]);
 		}
-		// one smooth field: narrow columns, each a vertical gradient between a few rows
+		// one smooth field: narrow columns, each a vertical gradient between a few rows. Each grid point is
+		// worked out once a frame and shared by the two cells it borders; the clear middle costs nothing.
 		for (int c = 0; c < COLUMNS; c++) {
 			int x0 = width * c / COLUMNS;
 			int x1 = width * (c + 1) / COLUMNS;
 			float x = (c + 0.5F) / COLUMNS;
+			int top = field(light, x, 0F, strength, swell, now);
 			for (int r = 0; r < ROWS; r++) {
-				int y0 = height * r / ROWS;
-				int y1 = height * (r + 1) / ROWS;
-				int top = field(light, x, (float) r / ROWS, strength, swell, now);
 				int bottom = field(light, x, (float) (r + 1) / ROWS, strength, swell, now);
-				if ((top >>> 24) == 0 && (bottom >>> 24) == 0) {
-					continue;
+				if ((top >>> 24) != 0 || (bottom >>> 24) != 0) {
+					graphics.fillGradient(x0, height * r / ROWS, x1, height * (r + 1) / ROWS, top, bottom);
 				}
-				graphics.fillGradient(x0, y0, x1, y1, top, bottom);
+				top = bottom;
 			}
 		}
 	}
 
-	private static final int COLUMNS = 160;
-	private static final int ROWS = 16;
+	private static final int COLUMNS = 112;
+	private static final int ROWS = 14;
 	/** Strongest light at an edge, of 255: a glow on the world, not a curtain. */
 	private static final float EDGE_ALPHA = 115F;
 
@@ -112,6 +111,18 @@ public final class DanceFloor {
 	 * with a slow ripple running along the edges. The middle stays clear.
 	 */
 	private static int field(float[][] colors, float x, float y, float strength, float swell, long now) {
+		// distance to the nearest edge, the screen's aspect taken into account; corners are near two edges
+		float ex = Math.min(x, 1F - x) * 1.6F;
+		float ey = Math.min(y, 1F - y);
+		float reach = 0.16F + 0.05F * swell;
+		if (ex > reach && ey > reach) {
+			return 0;
+		}
+		float edge = (float) Math.sqrt(1F / (1F / Math.max(ex * ex, 1e-6F) + 1F / Math.max(ey * ey, 1e-6F)));
+		float glow = 1F - smooth(edge / reach);
+		if (glow <= 0F) {
+			return 0;
+		}
 		float wl = (1F - x) * (1F - x), wr = x * x, wt = (1F - y) * (1F - y), wb = y * y;
 		wl *= wl;
 		wr *= wr;
@@ -121,18 +132,12 @@ public final class DanceFloor {
 		float red = (colors[0][0] * wl + colors[1][0] * wr + colors[2][0] * wt + colors[3][0] * wb) / sum;
 		float green = (colors[0][1] * wl + colors[1][1] * wr + colors[2][1] * wt + colors[3][1] * wb) / sum;
 		float blue = (colors[0][2] * wl + colors[1][2] * wr + colors[2][2] * wt + colors[3][2] * wb) / sum;
-		// distance to the nearest edge, the screen's aspect taken into account; corners are near two edges
-		float ex = Math.min(x, 1F - x) * 1.6F;
-		float ey = Math.min(y, 1F - y);
-		float edge = (float) Math.sqrt(1F / (1F / Math.max(ex * ex, 1e-6F) + 1F / Math.max(ey * ey, 1e-6F)));
-		float reach = 0.16F + 0.05F * swell;
-		float glow = 1F - smooth(edge / reach);
 		// a slow ripple along the edges, so the light lives
 		double t = now / 1e9;
 		float along = x + y;
 		float ripple = 0.8F + 0.2F * (float) Math.sin(along * 14 + t * 2.2) * (float) Math.sin(along * 5 - t * 1.3);
-		float alpha = glow * ripple * strength * EDGE_ALPHA;
-		return color(new float[]{red, green, blue}, alpha);
+		int a = Math.clamp(Math.round(glow * ripple * strength * EDGE_ALPHA), 0, 255);
+		return a << 24 | Math.round(red * 255) << 16 | Math.round(green * 255) << 8 | Math.round(blue * 255);
 	}
 
 	private static float smooth(float t) {
