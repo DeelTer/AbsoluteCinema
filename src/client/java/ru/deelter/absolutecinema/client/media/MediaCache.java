@@ -413,18 +413,21 @@ public final class MediaCache {
 	}
 
 	private static final long HEADER_BYTES = 4L << 20;
-	private static final long NEEDED_SECONDS = 5;
+	private static final long NEEDED_SECONDS = 3;
 
 	/** The header, or no further than a few seconds of media past the playhead. */
 	static boolean neededNow(Download d, long position, long playheadByte) {
-		if (position < HEADER_BYTES) {
-			return true;
-		}
 		if (d.total <= 0 || d.durationNanos <= 0) {
-			return false;
+			// unknown size: only the header is surely needed at once
+			return position < HEADER_BYTES && playheadByte > position;
 		}
 		long secondBytes = (long) (d.total / (d.durationNanos / 1e9));
-		return position < playheadByte + secondBytes * NEEDED_SECONDS;
+		long soon = playheadByte + secondBytes * NEEDED_SECONDS;
+		// the header ahead of a playhead far into the file: a late joiner's decoder waits for it
+		boolean header = position < HEADER_BYTES && playheadByte > HEADER_BYTES;
+		// otherwise only the next few seconds of playback skip the pacing: starting from the beginning, the
+		// first megabytes are paced like the rest, so they don't flood the line (and the ping) in one burst
+		return header || position < soon;
 	}
 
 	/** Gives the finished file its final name, if nothing reads the part right now. */
