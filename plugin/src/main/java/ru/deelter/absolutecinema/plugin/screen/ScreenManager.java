@@ -655,8 +655,12 @@ public final class ScreenManager {
 	}
 
 	public boolean mayControl(Player player, CinemaScreen screen) {
+		if (player.hasPermission("absolutecinema.admin")) {
+			// an admin can stop, skip or take away any screen, a player's window too (a stuck or unwanted one)
+			return true;
+		}
 		if (screen.isLocked()) {
-			return player.hasPermission("absolutecinema.admin");
+			return false;
 		}
 		return screen.personal() ? player.getUniqueId().equals(screen.getOwner())
 				: player.hasPermission("absolutecinema.control");
@@ -1180,7 +1184,8 @@ public final class ScreenManager {
 	/** Players near enough to hear the screen: whose readiness and position count. */
 	List<Player> audience(CinemaScreen screen) {
 		List<Player> players = new ArrayList<>();
-		double radius = Math.max(16, screen.getHearRadius());
+		// measured from the centre: a big screen is watched from farther away than its hearing radius alone
+		double radius = Math.max(16, screen.getHearRadius()) + Math.max(screen.getWidth(), screen.getHeight()) / 2.0;
 		for (Player player : knowers(screen)) {
 			if (screen.distanceSquared(player.getLocation()) <= radius * radius) {
 				players.add(player);

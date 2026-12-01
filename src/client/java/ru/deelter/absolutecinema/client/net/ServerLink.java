@@ -71,6 +71,8 @@ public final class ServerLink {
 	private volatile String decoderError;
 	private CompletableFuture<Path> installing;
 	private URI installingFrom;
+	/** Out of the world since the last tick that had one: everything was stopped already. */
+	private boolean away;
 
 	public void register() {
 		ScreenRegistry.INSTANCE.attach(this);
@@ -101,9 +103,18 @@ public final class ServerLink {
 
 	private void tick(Minecraft mc) {
 		ru.deelter.absolutecinema.client.media.MediaPlayer.watchWindow(mc);
-		if (mc.getConnection() == null) {
+		if (mc.getConnection() == null || mc.level == null) {
+			// out of the world: a proxy moving us to another server (its "configuration" phase can hang for
+			// minutes without a disconnect), or a loading screen. Nothing may keep playing meanwhile.
+			if (!away) {
+				away = true;
+				ru.deelter.absolutecinema.client.Debug.log("left the world: stopping every screen");
+				ru.deelter.absolutecinema.client.media.MediaPlayer.stopEverything();
+				reset();
+			}
 			return;
 		}
+		away = false;
 		if (!connected) {
 			boolean channel = ClientPlayNetworking.canSend(CinemaPayload.TYPE);
 			if (hellos < MAX_HELLOS && --ticksToProbe <= 0 && channel) {
