@@ -151,6 +151,7 @@ final class LocalStream {
 				}
 				out.write(buffer.array(), 0, read);
 				position += read;
+				download.read(position);
 				lastProgress = System.nanoTime();
 			}
 		}
@@ -183,6 +184,7 @@ final class LocalStream {
 					}
 					out.write(buffer, 0, read);
 					position += read;
+					download.read(position);
 				}
 			}
 		} finally {

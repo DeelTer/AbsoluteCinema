@@ -101,12 +101,35 @@ public final class MediaCache {
 			playheadNanos = nanos;
 		}
 
-		/** The byte where media time {@code nanos} roughly is: the file is close enough to constant bitrate. */
+		/** The byte the decoders read last, and the playhead at that moment: what the file really is there. */
+		volatile long readByte = -1;
+		volatile long readAtPlayhead = -1;
+
+		/** A decoder read up to {@code position}: remembered with the current playhead. */
+		void read(long position) {
+			readByte = position;
+			readAtPlayhead = playheadNanos;
+		}
+
+		/**
+		 * The byte where media time {@code nanos} is. From the average bitrate, unless the decoders showed that
+		 * the file is denser here (videos are not constant bitrate: a busy opening can run at three times the
+		 * average); then from the real reading point and the denser rate, so the download is not fooled into
+		 * waiting while playback runs past it.
+		 */
 		long byteAt(long nanos) {
 			if (total <= 0 || durationNanos <= 0) {
 				return Long.MAX_VALUE;
 			}
-			return (long) (total * Math.clamp((double) nanos / durationNanos, 0.0, 1.0));
+			long average = (long) (total * Math.clamp((double) nanos / durationNanos, 0.0, 1.0));
+			long at = readByte;
+			long when = readAtPlayhead;
+			if (at <= 0 || when <= 1_000_000_000L) {
+				return average;
+			}
+			double rate = Math.max((double) total / durationNanos, (double) at / when);
+			long measured = (long) (at + (nanos - when) * rate);
+			return Math.clamp(Math.max(average, measured), 0, total);
 		}
 
 		/** How far the download may go now: up to the playhead plus the buffer ahead. */
