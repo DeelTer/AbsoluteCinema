@@ -15,7 +15,7 @@ final class Inputs {
 			// a live stream is read from the relay by FFmpeg itself: it carries the token too
 			List<String> live = new java.util.ArrayList<>(List.of("-protocol_whitelist", "http,tcp", "-reconnect", "1",
 					"-reconnect_streamed", "1", "-reconnect_delay_max", "4", "-live_start_index", "-3"));
-			live.addAll(ru.deelter.absolutecinema.client.net.RelayAuth.ffmpegHeaders());
+			live.addAll(ru.deelter.absolutecinema.client.net.RelayAuth.ffmpegHeaders(input));
 			live.addAll(List.of("-i", input));
 			return live;
 		}
@@ -24,8 +24,12 @@ final class Inputs {
 		// only the relay (plain http) or a local file: nothing else may be opened
 		String protocols = http ? "http,tcp" : "file";
 		if (http) {
-			return List.of("-protocol_whitelist", protocols, "-reconnect", "1", "-reconnect_streamed", "1",
-					"-reconnect_delay_max", "4", "-ss", seconds, "-i", input);
+			List<String> args = new java.util.ArrayList<>(List.of("-protocol_whitelist", protocols, "-reconnect", "1",
+					"-reconnect_streamed", "1", "-reconnect_delay_max", "4", "-ss", seconds));
+			// read from the relay itself (not through the local stream): it wants the token
+			args.addAll(ru.deelter.absolutecinema.client.net.RelayAuth.ffmpegHeaders(input));
+			args.addAll(List.of("-i", input));
+			return args;
 		}
 		return List.of("-protocol_whitelist", protocols, "-ss", seconds, "-i", input);
 	}

@@ -14,6 +14,9 @@ final class Ffmpeg {
 	private static final Pattern VIDEO_STREAM = Pattern.compile("Stream #\\d+:\\d+.*?: Video: .*");
 	/** Picture formats: such a stream is shown as a still for a while; a short clip (a GIF as MP4) is a video. */
 	private static final Pattern IMAGE_CODEC = Pattern.compile("Video: (png|mjpeg|webp|bmp|tiff|qoi)\\b");
+	/** A GIF is a picture only when it is a single frame: FFmpeg gives it (next to) no duration. */
+	private static final Pattern GIF_CODEC = Pattern.compile("Video: gif\\b");
+	private static final long STILL_GIF = 150_000_000L;
 	private static final Pattern AUDIO_STREAM = Pattern.compile("Stream #\\d+:\\d+.*?: Audio: .*");
 
 	private final Path executable;
@@ -22,9 +25,10 @@ final class Ffmpeg {
 		this.executable = executable;
 	}
 
-	/** What a file holds, read from what FFmpeg says about its input. */
 	/**
-	 * @param image the video stream is a picture format (PNG, JPEG, WebP, BMP, TIFF): a still image, not a clip
+	 * What a file holds, read from what FFmpeg says about its input.
+	 *
+	 * @param image the video stream is a picture format (PNG, JPEG, WebP, BMP, TIFF, a one-frame GIF): a still image, not a clip
 	 */
 	record Probe(long durationNanos, boolean video, boolean audio, boolean attachedPicture, boolean image) {
 	}
@@ -60,7 +64,8 @@ final class Ffmpeg {
 					picture = true;
 				} else {
 					video = true;
-					image |= IMAGE_CODEC.matcher(line).find();
+					image |= IMAGE_CODEC.matcher(line).find()
+							|| GIF_CODEC.matcher(line).find() && duration < STILL_GIF;
 				}
 			}
 		}

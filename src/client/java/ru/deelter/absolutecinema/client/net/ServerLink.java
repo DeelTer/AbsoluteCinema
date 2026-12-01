@@ -173,7 +173,7 @@ public final class ServerLink {
 					// a newer plugin appends the relay token
 					RelayAuth.set(in.available() > 0 ? Wire.readString(in) : "");
 					ru.deelter.absolutecinema.client.Debug.log("relay announced: port {}, token {}", port,
-							!RelayAuth.ffmpegHeaders().isEmpty() ? "received" : "none (older plugin)");
+							RelayAuth.present() ? "received" : "none (older plugin)");
 					relay(port, host);
 				}
 				case Protocol.S_RESET -> screens.clear();
@@ -230,6 +230,7 @@ public final class ServerLink {
 	 */
 	private void relay(int port, String host) {
 		relay = null;
+		RelayAuth.relay(null);
 		Minecraft mc = Minecraft.getInstance();
 		var connection = mc.getConnection();
 		if (port < 1 || port > 65535 || connection == null
@@ -243,6 +244,7 @@ public final class ServerLink {
 		String chosen = !host.isEmpty() && host.equalsIgnoreCase(joined) ? joined : peer;
 		try {
 			relay = new URI("http", null, chosen, port, "/", null, null);
+			RelayAuth.relay(relay);
 			prepareDecoder();
 		} catch (URISyntaxException e) {
 			AbsoluteCinema.LOGGER.warn("Invalid relay address {}:{}", chosen, port);
@@ -338,6 +340,7 @@ public final class ServerLink {
 
 	private void reset() {
 		RelayAuth.set("");
+		RelayAuth.relay(null);
 		mismatchShown = false;
 		relay = null;
 		connected = false;

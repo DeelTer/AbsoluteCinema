@@ -43,6 +43,7 @@ public final class MediaPlayer implements AutoCloseable {
 	private long wallAnchor;
 	private long lead = 300_000_000L;
 	private long lastSeekLocal;
+	private int revivals;
 	/** When the last seeks happened: too many in a row means seeking does not help here, speed must do. */
 	private final java.util.ArrayDeque<Long> recentSeeks = new java.util.ArrayDeque<>();
 	private long noSeekUntil;
@@ -130,10 +131,12 @@ public final class MediaPlayer implements AutoCloseable {
 		}
 		// the decoders gave up long before the end (the file wasn't there yet, the relay refused): try again
 		// every few seconds instead of staying silent and black until the next video
+		// waiting longer each time (5, 10, 20, 40 s): a file that never plays doesn't start FFmpeg every 5 s
 		if (ended() && durationNanos > 0 && target < durationNanos - 2_000_000_000L
-				&& now - lastSeekLocal > 5_000_000_000L) {
-			ru.deelter.absolutecinema.client.Debug.log("decoders stopped at {} ms of {} ms: starting them again",
-					position() / 1_000_000, durationNanos / 1_000_000);
+				&& now - lastSeekLocal > 5_000_000_000L << Math.min(revivals, 3)) {
+			revivals++;
+			ru.deelter.absolutecinema.client.Debug.log("decoders stopped at {} ms of {} ms: starting them again (#{})",
+					position() / 1_000_000, durationNanos / 1_000_000, revivals);
 			restart(paused ? target : target + lead, paused, 0);
 			return;
 		}
