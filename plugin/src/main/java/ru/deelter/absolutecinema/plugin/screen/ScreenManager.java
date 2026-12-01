@@ -189,6 +189,13 @@ public final class ScreenManager {
 					if (entry != null) {
 						long position = row.positionMs() * 1_000_000L;
 						showMedia(screen, entry, position, settings.resumeAfterRestart());
+					} else if (!screen.getQueue().isEmpty() && settings.resumeAfterRestart()) {
+						// what played is gone (cleaned away, or a live stream): go on with the queue
+						Bukkit.getScheduler().runTask(plugin, () -> {
+							if (screens.containsKey(screen.getId()) && screen.getMedia() == null) {
+								skip(screen);
+							}
+						});
 					}
 				}
 			}
@@ -1074,7 +1081,14 @@ public final class ScreenManager {
 				ready++;
 			}
 		}
-		float share = audience.isEmpty() ? 1F : (float) ready / audience.size();
+		if (audience.isEmpty()) {
+			// nobody near (right after a restart, everyone walked off): don't play to an empty world, and don't
+			// run through the queue fetching videos nobody sees. Start when someone comes.
+			screen.setReadyDeadlineNanos(now + settings.readyTimeoutNanos());
+			setStatus(screen, ScreenStatus.BUFFERING, 0F);
+			return;
+		}
+		float share = (float) ready / audience.size();
 		if (share >= settings.readyShare() || now >= screen.getReadyDeadlineNanos()) {
 			start(screen, screen.getTimeline().positionAt(now));
 			return;
