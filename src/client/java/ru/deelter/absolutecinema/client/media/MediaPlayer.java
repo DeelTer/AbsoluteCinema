@@ -320,7 +320,7 @@ public final class MediaPlayer implements AutoCloseable {
 		VideoDecoder.Frame frame = video.take(position);
 		long now = System.nanoTime();
 		// only after the window was minimised is a stale picture the renderer's fault; a slow download is not
-		boolean idle = now - minimisedAt < 5_000_000_000L;
+		boolean idle = everMinimised && now - minimisedAt < 5_000_000_000L;
 		// the game was minimised: nothing took frames, the decoder stopped while the sound went on. Rather than
 		// race through every frame it missed, start the picture again where the sound is.
 		// a decoder starved by the network is not helped by a restart: it reads the header again and opens yet
@@ -339,12 +339,15 @@ public final class MediaPlayer implements AutoCloseable {
 	private static final long VIDEO_RESTART_GAP = 3_000_000_000L;
 	private long videoRestartedAt;
 	/** When the game window was last seen minimised, by {@link #watchWindow}. */
-	private static volatile long minimisedAt = Long.MIN_VALUE / 2;
+	private static volatile long minimisedAt;
+	/** nanoTime may start anywhere: no sentinel time, a flag says whether it ever happened. */
+	private static volatile boolean everMinimised;
 
 	/** Each client tick: notes when the window is minimised, the one case a picture restart helps. */
 	public static void watchWindow(net.minecraft.client.Minecraft mc) {
 		if (mc.getWindow().isIconified()) {
 			minimisedAt = System.nanoTime();
+			everMinimised = true;
 		}
 	}
 
