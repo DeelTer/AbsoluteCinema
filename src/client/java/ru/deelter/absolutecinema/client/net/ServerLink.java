@@ -142,6 +142,8 @@ public final class ServerLink {
 					probesSent = 0;
 					ticksToProbe = 1;
 				} else if (!mismatchShown) {
+					// the server answered with another version: greeting it again changes nothing
+					hellos = MAX_HELLOS;
 					mismatchShown = true;
 					AbsoluteCinema.LOGGER.warn("The server runs another AbsoluteCinema version, update the mod");
 					// the server says its version: say which side is behind

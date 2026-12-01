@@ -110,10 +110,10 @@ public final class ClientRegistry implements PluginMessageListener, Listener {
 
 	private void hello(Player player, int version) {
 		if (version != Protocol.VERSION) {
-			plugin.getSLF4JLogger().info("{} has AbsoluteCinema with protocol {}, the server speaks {}",
-					player.getName(), version, Protocol.VERSION);
 			// say so, once per connection: a newer client reads the answer, every player reads the chat
 			if (mismatched.add(player.getUniqueId())) {
+				plugin.getSLF4JLogger().info("{} has AbsoluteCinema with protocol {}, the server speaks {}",
+						player.getName(), version, Protocol.VERSION);
 				sendRaw(player, encode(Protocol.S_HELLO, out -> out.writeInt(Protocol.VERSION)));
 				var message = plugin.getLang().getMessage(version < Protocol.VERSION ? "version-client-old"
 						: "version-server-old", player);
@@ -123,16 +123,16 @@ public final class ClientRegistry implements PluginMessageListener, Listener {
 			}
 			return;
 		}
+		long now = System.nanoTime();
 		if (!modded.add(player.getUniqueId())) {
 			// a repeated hello: the client missed our answer (it can be dropped while the client is still
 			// registering the channel) or moved here through a proxy. Answer again, at most every few seconds.
-			long now = System.nanoTime();
 			Long last = lastHello.get(player.getUniqueId());
 			if (last != null && now - last < 3_000_000_000L) {
 				return;
 			}
-			lastHello.put(player.getUniqueId(), now);
 		}
+		lastHello.put(player.getUniqueId(), now);
 		send(player, Protocol.S_HELLO, out -> out.writeInt(Protocol.VERSION));
 		advertiseRelay(player);
 		if (screens != null) {

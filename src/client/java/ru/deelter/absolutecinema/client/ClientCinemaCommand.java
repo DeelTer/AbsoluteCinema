@@ -70,9 +70,16 @@ final class ClientCinemaCommand {
 							connection.setRequestMethod("HEAD");
 							int code = connection.getResponseCode();
 							connection.disconnect();
-							result = "relay " + relay.getHost() + ":" + relay.getPort() + " answered HTTP " + code
-									+ " in " + (System.nanoTime() - start) / 1_000_000 + " ms"
-									+ (code == 403 ? " (refused: not seen as a player on the server)" : "");
+							// asked for no file in particular: 404 means the port works
+							String meaning = switch (code) {
+								case 404, 200, 206 -> "reachable, works";
+								case 403 -> "refused: the relay doesn't see this address as a player online "
+										+ "(a proxy or VPN in between?)";
+								case 503 -> "busy: too many downloads from this address or overall, try again";
+								default -> "unexpected answer";
+							};
+							result = "relay " + relay.getHost() + ":" + relay.getPort() + " — " + meaning + " (HTTP "
+									+ code + ", " + (System.nanoTime() - start) / 1_000_000 + " ms)";
 						} catch (java.io.IOException e) {
 							result = "relay " + relay.getHost() + ":" + relay.getPort() + " unreachable: "
 									+ e.getClass().getSimpleName() + " " + e.getMessage()
