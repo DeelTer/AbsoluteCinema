@@ -77,7 +77,12 @@ public final class BeatSaber {
 	private static final long MIN_FLIGHT = 350_000_000L;
 	public static final int MAX_NOTES = 7;
 	private static final long MIN_GAP = 240_000_000L;
+	/** A hit counts this early before its beat... */
 	private static final long HIT_WINDOW = 100_000_000L;
+	/** ...and this late after it: people react to what they see a little late, rhythm games allow for it. */
+	private static final long LATE_WINDOW = 160_000_000L;
+	/** The outline starts to show this long before the beat. */
+	private static final long CUE_NANOS = 450_000_000L;
 	private static final long OBSTACLE_GAP = 4_000_000_000L;
 
 	private static final Identifier RED = Identifier.withDefaultNamespace("textures/block/red_concrete.png");
@@ -159,10 +164,12 @@ public final class BeatSaber {
 		}
 		long now = activePlayer.position();
 		Note best = null;
-		long bestError = HIT_WINDOW + 1;
+		long bestError = Long.MAX_VALUE;
 		for (Note note : notes) {
-			long error = Math.abs(now - note.hitTime);
-			if (!note.done && note.kind == Kind.HIT && error < bestError) {
+			long offset = now - note.hitTime;
+			boolean inWindow = offset >= -HIT_WINDOW && offset <= LATE_WINDOW;
+			long error = Math.abs(offset);
+			if (!note.done && note.kind == Kind.HIT && inWindow && error < bestError) {
 				best = note;
 				bestError = error;
 			}
@@ -174,7 +181,7 @@ public final class BeatSaber {
 		combo++;
 		BeatSaber.best = Math.max(BeatSaber.best, combo);
 		// Earlier and later cuts earn the same points for the same timing error.
-		int points = (int) Math.round(100 * (1 + Math.min(combo, 16) / 8.0) * (1.4 - bestError / (double) HIT_WINDOW * 0.6));
+		int points = (int) Math.round(100 * (1 + Math.min(combo, 16) / 8.0) * (1.4 - Math.min(1.0, bestError / (double) LATE_WINDOW) * 0.6));
 		score += points;
 		Vec3 at = best.position(now);
 		for (int i = 0; i < 14; i++) {
@@ -256,7 +263,7 @@ public final class BeatSaber {
 		}
 		for (Note note : notes) {
 			if (!note.done) {
-				draw(output, pose, camera, note, Math.min(now, note.hitTime + HIT_WINDOW));
+				draw(output, pose, camera, note, Math.min(now, note.hitTime + LATE_WINDOW));
 			}
 		}
 	}
@@ -314,7 +321,7 @@ public final class BeatSaber {
 		for (Iterator<Note> it = notes.iterator(); it.hasNext(); ) {
 			Note note = it.next();
 			double progress = note.progress(now);
-			if (!note.done && now >= note.hitTime + (note.kind == Kind.HIT ? HIT_WINDOW + 1 : 0)) {
+			if (!note.done && now >= note.hitTime + (note.kind == Kind.HIT ? LATE_WINDOW + 1 : 0)) {
 				note.done = true;
 				switch (note.kind) {
 					case HIT -> fail();
@@ -375,17 +382,58 @@ public final class BeatSaber {
 			// a steady spin as it comes, so it reads as a thing flying, not a sticker
 			pose.mulPose(new Matrix4f().rotationZ((float) (note.progress(now) * Math.PI + settle * Math.PI * 2)));
 			box(output, pose, RED, 0.25F, 0.25F, 0.25F);
+			cue(output, pose, note, now);
 		} else {
 			box(output, pose, OAK, 1.6F, 0.12F, 0.25F);
 		}
 		pose.popPose();
 	}
 
+	/**
+	 * The timing cue: a glowing shell around the block that fades in over the last moments before its beat,
+	 * brightest yellow exactly on it, turning red as it gets late.
+	 */
+	private static void cue(SubmitNodeCollector output, PoseStack pose, Note note, long now) {
+		long offset = now - note.hitTime;
+		if (offset < -CUE_NANOS) {
+			return;
+		}
+		int argb;
+		if (offset <= 0) {
+			float in = 1F - (float) -offset / CUE_NANOS;
+			argb = Math.round(in * in * 220F) << 24 | 0xFFD700;
+		} else {
+			float late = Math.min(1F, (float) offset / LATE_WINDOW);
+			int green = Math.round(0xD7 * (1F - late));
+			argb = 220 << 24 | 0xFF0000 | green << 8;
+		}
+		float h = 0.33F;
+		output.submitCustomGeometry(pose, RenderTypes.lightning(), (matrix, consumer) -> {
+			shell(consumer, matrix, h, argb);
+		});
+	}
+
+	/** A box of half-size {@code h} in one colour, faces both ways, for an additive glow. */
+	private static void shell(VertexConsumer consumer, PoseStack.Pose matrix, float h, int argb) {
+		float[][] faces = {
+				{-h, -h, h, h, -h, h, h, h, h, -h, h, h}, {h, -h, -h, -h, -h, -h, -h, h, -h, h, h, -h},
+				{-h, -h, -h, -h, -h, h, -h, h, h, -h, h, -h}, {h, -h, h, h, -h, -h, h, h, -h, h, h, h},
+				{-h, h, h, h, h, h, h, h, -h, -h, h, -h}, {-h, -h, -h, h, -h, -h, h, -h, h, -h, -h, h}};
+		for (float[] f : faces) {
+			for (int i = 0; i < 4; i++) {
+				consumer.addVertex(matrix, f[i * 3], f[i * 3 + 1], f[i * 3 + 2]).setColor(argb);
+			}
+			for (int i = 3; i >= 0; i--) {
+				consumer.addVertex(matrix, f[i * 3], f[i * 3 + 1], f[i * 3 + 2]).setColor(argb);
+			}
+		}
+	}
+
 	/** A textured box of half-sizes {@code hx, hy, hz} around the origin. */
 	private static void box(SubmitNodeCollector output, PoseStack pose, Identifier texture, float hx, float hy,
 	                        float hz) {
-		// Opaque, depth-tested geometry keeps adjacent notes visually separate.
-		output.submitCustomGeometry(pose, RenderTypes.beaconBeam(texture, false), (matrix, consumer) -> {
+		// seen through walls: a block coming from behind one must still be readable in time
+		output.submitCustomGeometry(pose, RenderTypes.textSeeThrough(texture), (matrix, consumer) -> {
 			face(consumer, matrix, -hx, -hy, hz, hx, -hy, hz, hx, hy, hz, -hx, hy, hz);
 			face(consumer, matrix, hx, -hy, -hz, -hx, -hy, -hz, -hx, hy, -hz, hx, hy, -hz);
 			face(consumer, matrix, -hx, -hy, -hz, -hx, -hy, hz, -hx, hy, hz, -hx, hy, -hz);
