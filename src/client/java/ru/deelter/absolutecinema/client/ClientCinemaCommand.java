@@ -50,6 +50,39 @@ final class ClientCinemaCommand {
 							config.beatSaberOffsetMs));
 					return 1;
 				}))))
+				.then(ClientCommands.literal("diagnose").executes(c -> {
+					var source = c.getSource();
+					source.sendFeedback(Component.literal("AbsoluteCinema: " + link.diagnosis()));
+					var relay = link.relay();
+					if (relay == null) {
+						source.sendFeedback(Component.translatable(link.isConnected()
+								? "absolutecinema.diagnose.no_relay" : "absolutecinema.diagnose.no_plugin"));
+						return 1;
+					}
+					// the relay is plain HTTP over TCP: ask it for nothing and see whether and how fast it answers
+					java.util.concurrent.CompletableFuture.runAsync(() -> {
+						long start = System.nanoTime();
+						String result;
+						try {
+							var connection = (java.net.HttpURLConnection) relay.resolve("media/").toURL().openConnection();
+							connection.setConnectTimeout(5000);
+							connection.setReadTimeout(5000);
+							connection.setRequestMethod("HEAD");
+							int code = connection.getResponseCode();
+							connection.disconnect();
+							result = "relay " + relay.getHost() + ":" + relay.getPort() + " answered HTTP " + code
+									+ " in " + (System.nanoTime() - start) / 1_000_000 + " ms"
+									+ (code == 403 ? " (refused: not seen as a player on the server)" : "");
+						} catch (java.io.IOException e) {
+							result = "relay " + relay.getHost() + ":" + relay.getPort() + " unreachable: "
+									+ e.getClass().getSimpleName() + " " + e.getMessage()
+									+ " (port closed or blocked by a firewall?)";
+						}
+						String line = result;
+						source.getClient().execute(() -> source.sendFeedback(Component.literal(line)));
+					});
+					return 1;
+				}))
 				.then(ClientCommands.literal("reconnect").executes(c -> {
 					link.reconnect();
 					c.getSource().sendFeedback(Component.translatable("absolutecinema.command.reconnect"));

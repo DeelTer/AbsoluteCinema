@@ -1,4 +1,7 @@
 {
+  "absolutecinema.version.connected_late": "AbsoluteCinema: сервер всё-таки ответил, экраны работают",
+  "absolutecinema.diagnose.no_relay": "Подключено, но сервер не сообщил адрес раздачи: relay.enabled выключен или порт не открылся (смотри лог сервера)",
+  "absolutecinema.diagnose.no_plugin": "AbsoluteCinema на этом сервере не отвечает: плагина нет, другая версия или он ещё не загрузился. /cinemaclient reconnect — попробовать снова",
   "absolutecinema.beatsaber.mode": "Beat Saber: %s. Бей красные блоки в бит (смотри на тот, по которому бьёшь), пригибайся под балками, перепрыгивай низкие. Та же команда ещё раз — выключить",
   "absolutecinema.beatsaber.mode.chill": "спокойно",
   "absolutecinema.beatsaber.mode.normal": "нормально",

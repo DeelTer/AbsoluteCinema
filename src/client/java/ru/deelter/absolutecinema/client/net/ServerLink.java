@@ -49,7 +49,10 @@ public final class ServerLink {
 	private static final int BURST_PROBES = 8;
 	private static final int STEADY_INTERVAL_TICKS = 20;
 	private static final int HELLO_RETRY_TICKS = 40;
-	private static final int MAX_HELLOS = 5;
+	private static final int MAX_HELLOS = 30;
+	private static final int HELLO_SLOW_TICKS = 100;
+	/** When this connection began, for the diagnosis. */
+	private long joinedAt;
 
 	/** What the server lets this player do from the menu. */
 	public record Rights(boolean admin, boolean control, boolean ownScreens, boolean votes) {
@@ -78,8 +81,14 @@ public final class ServerLink {
 			}
 		});
 		ClientPlayConnectionEvents.JOIN.register((listener, sender, mc) -> {
+			// a fresh start on every join: behind a proxy (Velocity, Bungee) moving between servers is a join
+			// without a disconnect, and the server we land on knows nothing of the last one
+			ru.deelter.absolutecinema.client.Debug.log("joined a server: starting the handshake again");
+			ru.deelter.absolutecinema.client.media.MediaPlayer.stopEverything();
+			reset();
 			hellos = 0;
 			ticksToProbe = 1;
+			joinedAt = System.nanoTime();
 		});
 		ClientPlayConnectionEvents.DISCONNECT.register((listener, mc) -> {
 			// silence at once, on whatever thread this runs: a deferred task may never run if the game closes
@@ -94,16 +103,21 @@ public final class ServerLink {
 			return;
 		}
 		if (!connected) {
-			if (hellos < MAX_HELLOS && --ticksToProbe <= 0 && ClientPlayNetworking.canSend(CinemaPayload.TYPE)) {
+			boolean channel = ClientPlayNetworking.canSend(CinemaPayload.TYPE);
+			if (hellos < MAX_HELLOS && --ticksToProbe <= 0 && channel) {
 				hellos++;
-				ticksToProbe = HELLO_RETRY_TICKS;
+				// quick at first, then every few seconds for a while: a server just restarted can be slow to answer
+				ticksToProbe = hellos < 5 ? HELLO_RETRY_TICKS : HELLO_SLOW_TICKS;
+				ru.deelter.absolutecinema.client.Debug.log("hello {} to the server (protocol {})", hellos,
+						Protocol.VERSION);
 				send(Protocol.C_HELLO, out -> out.writeInt(Protocol.VERSION));
-			} else if (hellos >= MAX_HELLOS && --ticksToProbe <= 0 && !mismatchShown
-					&& ClientPlayNetworking.canSend(CinemaPayload.TYPE)) {
-				// the server has the plugin's channel but never answered: an older plugin that ignores this version
-				mismatchShown = true;
-				AbsoluteCinema.LOGGER.warn("The server's AbsoluteCinema did not answer protocol {}", Protocol.VERSION);
-				tellPlayer("absolutecinema.version.no_answer");
+				if (hellos == 6 && !mismatchShown) {
+					// the server has the plugin's channel but did not answer five greetings
+					mismatchShown = true;
+					AbsoluteCinema.LOGGER.warn("The server's AbsoluteCinema did not answer protocol {} yet",
+							Protocol.VERSION);
+					tellPlayer("absolutecinema.version.no_answer");
+				}
 			}
 			return;
 		}
@@ -120,6 +134,10 @@ public final class ServerLink {
 			byte kind = in.readByte();
 			if (kind == Protocol.S_HELLO) {
 				if (in.readInt() == Protocol.VERSION) {
+					if (mismatchShown) {
+						tellPlayer("absolutecinema.version.connected_late");
+					}
+					ru.deelter.absolutecinema.client.Debug.log("the server answered: connected");
 					connected = true;
 					probesSent = 0;
 					ticksToProbe = 1;
@@ -264,6 +282,12 @@ public final class ServerLink {
 
 	/** Starts over: FFmpeg again if it is missing, every download and player afresh. */
 	public synchronized void reconnect() {
+		if (!connected) {
+			// greet again from the start
+			hellos = 0;
+			ticksToProbe = 1;
+			mismatchShown = false;
+		}
 		if (decoder == null) {
 			installing = null;
 			decoderError = null;
@@ -305,6 +329,17 @@ public final class ServerLink {
 		clock.reset();
 		DownloadPacing.INSTANCE.reset();
 		ScreenRegistry.INSTANCE.clear();
+	}
+
+	/** What the connection is doing, for /cinemaclient diagnose. */
+	public String diagnosis() {
+		Minecraft mc = Minecraft.getInstance();
+		boolean channel = mc.getConnection() != null && ClientPlayNetworking.canSend(CinemaPayload.TYPE);
+		long seconds = joinedAt == 0 ? -1 : (System.nanoTime() - joinedAt) / 1_000_000_000L;
+		return "joined " + seconds + " s ago; plugin channel " + (channel ? "registered" : "NOT registered")
+				+ "; greetings sent " + hellos + "; " + (connected ? "connected, protocol " + Protocol.VERSION
+				: "no answer yet") + "; relay " + (relay == null ? "not announced" : relay) + "; FFmpeg "
+				+ (decoder != null ? "ready" : decoderError == null ? "pending" : decoderError);
 	}
 
 	public boolean isConnected() {

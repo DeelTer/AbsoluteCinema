@@ -1,4 +1,7 @@
 {
+  "absolutecinema.version.connected_late": "AbsoluteCinema: the server answered after all, screens are on",
+  "absolutecinema.diagnose.no_relay": "Connected, but the server announced no relay: relay.enabled may be off or its port failed to open (see the server log)",
+  "absolutecinema.diagnose.no_plugin": "No answer from AbsoluteCinema on this server: the plugin is missing, of another version, or not loaded yet. /cinemaclient reconnect tries again",
   "absolutecinema.beatsaber.mode": "Beat Saber: %s. Hit the red blocks on the beat (look at the one you hit), sneak under oak bars, jump over low ones. The same command again stops it",
   "absolutecinema.beatsaber.mode.chill": "chill",
   "absolutecinema.beatsaber.mode.normal": "normal",

@@ -37,6 +37,7 @@ public final class ClientRegistry implements PluginMessageListener, Listener {
 	private final Set<UUID> modded = ConcurrentHashMap.newKeySet();
 	/** Told about a version mismatch this connection already. */
 	private final Set<UUID> mismatched = ConcurrentHashMap.newKeySet();
+	private final java.util.Map<UUID, Long> lastHello = new ConcurrentHashMap<>();
 	private final Map<UUID, Window> windows = new ConcurrentHashMap<>();
 	private ScreenManager screens;
 
@@ -123,8 +124,14 @@ public final class ClientRegistry implements PluginMessageListener, Listener {
 			return;
 		}
 		if (!modded.add(player.getUniqueId())) {
-			// once per connection: a repeated hello would make the server resend every screen
-			return;
+			// a repeated hello: the client missed our answer (it can be dropped while the client is still
+			// registering the channel) or moved here through a proxy. Answer again, at most every few seconds.
+			long now = System.nanoTime();
+			Long last = lastHello.get(player.getUniqueId());
+			if (last != null && now - last < 3_000_000_000L) {
+				return;
+			}
+			lastHello.put(player.getUniqueId(), now);
 		}
 		send(player, Protocol.S_HELLO, out -> out.writeInt(Protocol.VERSION));
 		advertiseRelay(player);
@@ -195,6 +202,7 @@ public final class ClientRegistry implements PluginMessageListener, Listener {
 		windows.remove(id);
 		modded.remove(id);
 		mismatched.remove(id);
+		lastHello.remove(id);
 	}
 
 	@EventHandler
