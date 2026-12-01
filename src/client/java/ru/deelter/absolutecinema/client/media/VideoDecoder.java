@@ -88,7 +88,8 @@ public final class VideoDecoder implements AutoCloseable {
 					}
 				}
 			}
-		} catch (IOException e) {
+		} catch (IOException | IllegalStateException e) {
+			// IllegalStateException: the player closed and freed the frame memory under this thread
 			if (!closed) {
 				AbsoluteCinema.LOGGER.debug("Video decoder stopped", e);
 			}

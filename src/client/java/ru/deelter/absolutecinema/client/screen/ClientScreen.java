@@ -70,6 +70,8 @@ public final class ClientScreen {
 	public Identifier videoTexture;
 	public Identifier coverTexture;
 	public boolean coverRequested;
+	/** Bumped whenever the cover is let go: a picture arriving for an older request is dropped, not registered. */
+	public int coverRequest;
 	/** When it appeared and when it started to vanish, for the pop animation; 0 = no animation. */
 	public long appearNanos;
 	public long vanishNanos;

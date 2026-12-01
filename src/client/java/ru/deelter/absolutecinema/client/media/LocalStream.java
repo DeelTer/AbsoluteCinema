@@ -37,6 +37,7 @@ final class LocalStream {
 
 	private final MediaCache cache;
 	private HttpServer server;
+	private java.util.concurrent.ExecutorService workers;
 
 	LocalStream(MediaCache cache) {
 		this.cache = cache;
@@ -47,7 +48,8 @@ final class LocalStream {
 			try {
 				server = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 16);
 				server.createContext("/s/", this::serve);
-				server.setExecutor(Executors.newVirtualThreadPerTaskExecutor());
+				workers = Executors.newVirtualThreadPerTaskExecutor();
+				server.setExecutor(workers);
 				server.start();
 			} catch (IOException e) {
 				AbsoluteCinema.LOGGER.warn("Cannot start the local media stream, reading the relay directly", e);
@@ -65,6 +67,11 @@ final class LocalStream {
 		if (server != null) {
 			server.stop(0);
 			server = null;
+		}
+		if (workers != null) {
+			// requests still streaming end with their connections; no new ones are taken
+			workers.shutdown();
+			workers = null;
 		}
 	}
 
@@ -90,6 +97,11 @@ final class LocalStream {
 				start = Long.parseLong(match.group(1));
 				if (!match.group(2).isEmpty()) {
 					end = Math.min(end, Long.parseLong(match.group(2)));
+				}
+				if (end < start) {
+					exchange.getResponseHeaders().set("Content-Range", "bytes */" + total);
+					exchange.sendResponseHeaders(416, -1);
+					return;
 				}
 				exchange.getResponseHeaders().set("Content-Range", "bytes " + start + "-" + end + "/" + total);
 			}

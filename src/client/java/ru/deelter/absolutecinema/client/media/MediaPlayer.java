@@ -34,6 +34,12 @@ public final class MediaPlayer implements AutoCloseable {
 
 	private VideoDecoder video;
 	private java.util.concurrent.ArrayBlockingQueue<java.nio.ByteBuffer> pool;
+	/**
+	 * The pool's native memory (5 frames, up to 40 MB at 1080p), freed when the player closes. Direct buffers wait
+	 * for a full garbage collection, which with -XX:+DisableExplicitGC may come too late: every new video would
+	 * add another 40 MB until "Direct buffer memory" runs out.
+	 */
+	private java.lang.foreign.Arena frames;
 	private AudioOutput audio;
 	private boolean paused = true;
 	private long playAtLocal;
@@ -253,8 +259,9 @@ public final class MediaPlayer implements AutoCloseable {
 			if (!audioOnly) {
 				if (pool == null) {
 					pool = new java.util.concurrent.ArrayBlockingQueue<>(POOL);
+					frames = java.lang.foreign.Arena.ofShared();
 					for (int i = 0; i < POOL; i++) {
-						pool.add(java.nio.ByteBuffer.allocateDirect(width * height * 4));
+						pool.add(frames.allocate((long) width * height * 4, 64).asByteBuffer());
 					}
 				}
 				video = new VideoDecoder(ffmpeg, input, start, width, height, config.fps, config.hardwareDecoding,
@@ -422,5 +429,16 @@ public final class MediaPlayer implements AutoCloseable {
 	@Override
 	public void close() {
 		closeDecoders();
+		pool = null;
+		if (frames != null) {
+			// a decoder thread still reading into a buffer gets an IllegalStateException, never freed memory
+			try {
+				frames.close();
+			} catch (IllegalStateException e) {
+				// a thread is inside a buffer right now: let the garbage collector free it later
+				AbsoluteCinema.LOGGER.debug("Frame memory still in use, left to the GC", e);
+			}
+			frames = null;
+		}
 	}
 }

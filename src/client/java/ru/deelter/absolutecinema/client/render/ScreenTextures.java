@@ -179,14 +179,19 @@ public final class ScreenTextures {
 		if (!ru.deelter.absolutecinema.sync.MediaInfo.safePath(screen.media.cover())) {
 			return;
 		}
-		int generation = screen.generation;
+		int request = ++screen.coverRequest;
 		screen.coverRequested = true;
 		URI uri = relay.resolve(screen.media.cover());
 		CompletableFuture.supplyAsync(() -> fetch(uri)).thenAcceptAsync(bytes -> {
-			if (bytes == null || screen.generation != generation || screen.coverTexture != null) {
+			// the screen was removed, hidden or got other media meanwhile: a texture now would never be released
+			if (bytes == null || screen.coverRequest != request || !screen.coverRequested
+					|| screen.coverTexture != null) {
 				return;
 			}
 			try {
+				if (!smallPng(bytes)) {
+					return;
+				}
 				NativeImage image = NativeImage.read(new ByteArrayInputStream(bytes));
 				Identifier id = Identifier.fromNamespaceAndPath(AbsoluteCinema.MOD_ID, "cover/" + (++counter));
 				Minecraft.getInstance().getTextureManager().register(id, new DynamicTexture(() -> "cover", image));
@@ -198,10 +203,26 @@ public final class ScreenTextures {
 	}
 
 	public static void releaseCover(ClientScreen screen) {
+		screen.coverRequest++;
 		if (screen.coverTexture != null) {
 			Minecraft.getInstance().getTextureManager().release(screen.coverTexture);
 			screen.coverTexture = null;
 		}
+	}
+
+	/**
+	 * A PNG of at most 2048 pixels a side, read from its header before decoding: a small file can claim a huge
+	 * picture (gigabytes once decoded), and a server is not trusted to send only what its own FFmpeg made.
+	 */
+	static boolean smallPng(byte[] bytes) {
+		if (bytes.length < 24 || (bytes[0] & 0xFF) != 0x89 || bytes[1] != 'P' || bytes[2] != 'N' || bytes[3] != 'G'
+				|| bytes[12] != 'I' || bytes[13] != 'H' || bytes[14] != 'D' || bytes[15] != 'R') {
+			return false;
+		}
+		java.nio.ByteBuffer header = java.nio.ByteBuffer.wrap(bytes, 16, 8);
+		int width = header.getInt();
+		int height = header.getInt();
+		return width > 0 && height > 0 && width <= 2048 && height <= 2048;
 	}
 
 	private static byte[] fetch(URI uri) {
