@@ -1,4 +1,7 @@
 {
+  "absolutecinema.menu.rhythm_off": "Rhythm game: off",
+  "absolutecinema.menu.rhythm_on": "Rhythm game: %s",
+  "absolutecinema.menu.rhythm_tip": "Blocks fly at you on the beat: hit the red ones, sneak under bars, jump over low ones. Click to switch chill, normal, hard, off. Only for you",
   "absolutecinema.version.connected_late": "AbsoluteCinema: the server answered after all, screens are on",
   "absolutecinema.diagnose.no_relay": "Connected, but the server announced no relay: relay.enabled may be off or its port failed to open (see the server log)",
   "absolutecinema.diagnose.no_plugin": "No answer from AbsoluteCinema on this server: the plugin is missing, of another version, or not loaded yet. /cinemaclient reconnect tries again",

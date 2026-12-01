@@ -262,6 +262,28 @@ public final class CinemaMenu extends Screen {
 				.tooltip(Tooltip.create(Component.translatable("absolutecinema.menu.beat_zoom_tip"))).build());
 
 		y += ROW;
+		// the rhythm game, the same as /cinemaclient beatsaber: off -> chill -> normal -> hard -> off
+		boolean playingGame = ru.deelter.absolutecinema.client.game.BeatSaber.on();
+		var gameMode = ru.deelter.absolutecinema.client.game.BeatSaber.mode();
+		Component gameLabel = playingGame
+				? Component.translatable("absolutecinema.menu.rhythm_on", Component.translatable(
+						"absolutecinema.beatsaber.mode." + gameMode.name().toLowerCase(java.util.Locale.ROOT)))
+				: Component.translatable("absolutecinema.menu.rhythm_off");
+		addRenderableWidget(Button.builder(gameLabel, b -> {
+					var modes = ru.deelter.absolutecinema.client.game.BeatSaber.Mode.values();
+					if (!ru.deelter.absolutecinema.client.game.BeatSaber.on()) {
+						ru.deelter.absolutecinema.client.game.BeatSaber.play(modes[0]);
+					} else if (ru.deelter.absolutecinema.client.game.BeatSaber.mode().ordinal() == modes.length - 1) {
+						ru.deelter.absolutecinema.client.game.BeatSaber.play(null);
+					} else {
+						ru.deelter.absolutecinema.client.game.BeatSaber.play(
+								modes[ru.deelter.absolutecinema.client.game.BeatSaber.mode().ordinal() + 1]);
+					}
+					rebuildIn = 1;
+				}).bounds(left, y, WIDTH, 20)
+				.tooltip(Tooltip.create(Component.translatable("absolutecinema.menu.rhythm_tip"))).build());
+
+		y += ROW;
 		if (target.info.personal() && !own() && target.info.goneAtNanos() > 0 && link.rights().ownScreens()) {
 			addRenderableWidget(Button.builder(Component.translatable("absolutecinema.menu.claim"),
 							b -> control(Protocol.ACTION_CLAIM, 0)).bounds(left, y, WIDTH, 20)

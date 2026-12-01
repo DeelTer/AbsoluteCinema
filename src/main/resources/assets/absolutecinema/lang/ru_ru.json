@@ -1,4 +1,7 @@
 {
+  "absolutecinema.menu.rhythm_off": "Ритм-игра: выкл",
+  "absolutecinema.menu.rhythm_on": "Ритм-игра: %s",
+  "absolutecinema.menu.rhythm_tip": "На тебя в бит летят блоки: бей красные, пригибайся под балками, перепрыгивай низкие. Нажимай, чтобы переключать: спокойно, нормально, сложно, выкл. Только у тебя",
   "absolutecinema.version.connected_late": "AbsoluteCinema: сервер всё-таки ответил, экраны работают",
   "absolutecinema.diagnose.no_relay": "Подключено, но сервер не сообщил адрес раздачи: relay.enabled выключен или порт не открылся (смотри лог сервера)",
   "absolutecinema.diagnose.no_plugin": "AbsoluteCinema на этом сервере не отвечает: плагина нет, другая версия или он ещё не загрузился. /cinemaclient reconnect — попробовать снова",

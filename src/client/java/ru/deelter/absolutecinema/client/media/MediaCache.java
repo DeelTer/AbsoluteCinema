@@ -177,7 +177,8 @@ public final class MediaCache {
 					"download %s/%s (%s), %s; playhead at byte %s (read %s), buffered %s s ahead; window to %s%s%s",
 					mb(downloaded), mb(total), complete ? "complete" : failed ? "FAILED" : cancelled ? "cancelled"
 							: "running", pausedWhy == null ? "fetching" : "waiting: " + pausedWhy, mb(playheadByte),
-					mb(readByte), byteRate > 0 ? String.format(java.util.Locale.ROOT, "%.1f", aheadBytes / byteRate) : "?",
+					mb(readByte), byteRate <= 0 ? "?" : aheadBytes < 0 ? "0 (behind playback: read from the relay)"
+							: String.format(java.util.Locale.ROOT, "%.1f", aheadBytes / byteRate),
 					mb(allowedBytes()), error == null ? "" : "; last error: " + error, live ? "; live" : "");
 		}
 
