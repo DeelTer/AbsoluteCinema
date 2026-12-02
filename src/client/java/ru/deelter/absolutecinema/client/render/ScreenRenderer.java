@@ -411,7 +411,22 @@ public final class ScreenRenderer {
 				color = ERROR;
 			}
 			default -> {
-				if (screen.media != null && screen.player() != null && screen.player().error() != null) {
+				var link = ru.deelter.absolutecinema.client.AbsoluteCinemaClient.link();
+				if (screen.media != null && link != null && link.isConnected() && link.decoder() == null
+						&& ClientConfig.get().playback) {
+					// the first time on a server: FFmpeg (a big download) comes before any picture or sound.
+					// Without saying so the screen just looks broken.
+					if (link.decoderError() != null) {
+						message = Component.translatable("absolutecinema.status.decoder_retry");
+						color = ERROR;
+					} else {
+						progress = ru.deelter.absolutecinema.client.net.NativeInstaller.progress();
+						message = progress >= 0
+								? Component.translatable("absolutecinema.status.decoder_progress",
+										Math.round(progress * 100))
+								: Component.translatable("absolutecinema.status.decoder_wait");
+					}
+				} else if (screen.media != null && screen.player() != null && screen.player().error() != null) {
 					message = Component.translatable("absolutecinema.status.decoder_failed");
 					color = ERROR;
 				} else if (screen.media != null && screen.phase != Phase.IDLE && screen.player() == null

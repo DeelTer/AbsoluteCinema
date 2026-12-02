@@ -25,12 +25,23 @@ import java.util.zip.ZipFile;
  * mod, whoever serves it; only then is the one executable taken out of it, by Java, no system {@code tar} needed.
  * The result lives in a folder named after the digest, so another build never mixes with this one.
  */
-final class NativeInstaller {
+public final class NativeInstaller {
 
 	private static final long LIMIT = 512L << 20;
 	private static final long TIMEOUT = TimeUnit.MINUTES.toNanos(15);
 
+	/** Bytes of the archive on disk and its full size while it downloads, -1 when unknown: for the screens. */
+	private static volatile long fetched = -1;
+	private static volatile long size = -1;
+
 	private NativeInstaller() {
+	}
+
+	/** How much of the FFmpeg archive has arrived, 0..1, or -1 while nothing is known. */
+	public static float progress() {
+		long have = fetched;
+		long total = size;
+		return have < 0 || total <= 0 ? -1F : Math.clamp((float) have / total, 0F, 1F);
 	}
 
 	static synchronized Path install(URI relay, Path cache) throws IOException {
@@ -137,7 +148,20 @@ final class NativeInstaller {
 				}
 				ru.deelter.absolutecinema.client.Debug.log("FFmpeg archive from {}: try {}, from byte {}", uri.getHost(),
 						attempt, code == 206 ? have : 0);
-				try (InputStream in = connection.getInputStream()) {
+				long from = code == 206 ? have : 0;
+				long length = connection.getContentLengthLong();
+				fetched = from;
+				size = length > 0 ? from + length : -1;
+				try (InputStream in = new java.io.FilterInputStream(connection.getInputStream()) {
+					@Override
+					public int read(byte[] b, int off, int len) throws IOException {
+						int read = super.read(b, off, len);
+						if (read > 0) {
+							fetched += read;
+						}
+						return read;
+					}
+				}) {
 					copy(in, pending, code == 206);
 				}
 				if (!trusted(pending, bundle)) {
