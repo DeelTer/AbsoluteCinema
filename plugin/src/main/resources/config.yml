@@ -86,6 +86,10 @@ sources:
   # Highest video bitrate in kbit/s. Each player downloads this times what they watch: 1200 is about 9 MB a
   # minute. Videos with no stream under the cap use the smallest one there is. 0 = no cap
   max-video-kbps: 1200
+  # YouTube videos with sound in several languages (dubbed, also auto-dubbed) are also downloaded with these
+  # languages, each about 1 MB a minute on disk. Every player hears the one their game is set to (or the one
+  # picked in the mod's settings), the original when it is not there. [] = original only
+  audio-languages: [ru, en]
   # A link to a picture (PNG, JPEG, WebP) shows it for this many seconds, then the queue moves on.
   # Loop the screen to keep it up
   image-seconds: 30

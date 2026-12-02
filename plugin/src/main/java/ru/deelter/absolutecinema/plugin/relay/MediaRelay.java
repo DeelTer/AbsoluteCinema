@@ -34,7 +34,7 @@ import java.util.regex.Pattern;
 public final class MediaRelay implements AutoCloseable {
 
 	private static final Pattern ROUTE = Pattern.compile(
-			"/(media/[a-z0-9-]{1,80}\\.(?:mp4|m4a|mp3|ogg|webm|jpg|png)|natives/[a-z0-9-]{1,40}\\.(?:zip|tar\\.xz|bin)"
+			"/(media/[a-z0-9-]{1,100}\\.(?:mp4|m4a|mp3|ogg|webm|jpg|png)|natives/[a-z0-9-]{1,40}\\.(?:zip|tar\\.xz|bin)"
 					+ "|live/[a-z0-9-]{1,40}/(?:index\\.m3u8|seg-\\d{6,8}\\.ts))");
 	private static final Pattern RANGE = Pattern.compile("bytes=(\\d*)-(\\d*)");
 	private static final Map<String, String> TYPES = Map.ofEntries(

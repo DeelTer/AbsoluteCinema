@@ -44,6 +44,18 @@ final class ConfigScreen {
 		playback.addEntry(entry.startBooleanToggle(text("hardware_decoding"), config.hardwareDecoding)
 				.setDefaultValue(defaults.hardwareDecoding).setTooltip(tip("hardware_decoding"))
 				.setSaveConsumer(v -> config.hardwareDecoding = v).build());
+		java.util.List<String> languages = new java.util.ArrayList<>(java.util.List.of("auto", "original", "ru", "en",
+				"uk", "de", "fr", "es", "pt", "it", "pl", "tr", "ja", "ko", "zh", "ar", "hi", "id", "vi"));
+		if (!languages.contains(config.audioLanguage)) {
+			// a code typed into the file by hand stays selectable
+			languages.add(config.audioLanguage);
+		}
+		playback.addEntry(entry.startSelector(text("audio_language"), languages.toArray(String[]::new),
+						config.audioLanguage)
+				.setDefaultValue(defaults.audioLanguage).setTooltip(tip("audio_language"))
+				.setNameProvider(v -> v.equals("auto") || v.equals("original") ? text("audio_language." + v)
+						: Component.literal(v.toUpperCase(java.util.Locale.ROOT)))
+				.setSaveConsumer(v -> config.audioLanguage = v).build());
 		playback.addEntry(entry.startEnumSelector(text("timeline"), ClientConfig.TimelineMode.class, config.timeline)
 				.setDefaultValue(defaults.timeline)
 				.setEnumNameProvider(v -> Component.translatable("absolutecinema.config.timeline."

@@ -80,6 +80,14 @@ final class Ffmpeg {
 		check(Processes.run(command, 600, null), "remux");
 	}
 
+	/** Only the sound of a file, copied as it is into an M4A that starts playing before it is all read. */
+	void remuxAudio(Path in, Path out) throws IOException {
+		List<String> command = base();
+		command.addAll(List.of("-i", in.toString(), "-map", "0:a:0", "-vn", "-c", "copy",
+				"-movflags", "+faststart", "-y", out.toString()));
+		check(Processes.run(command, 600, null), "remux");
+	}
+
 	/** Re-encodes an untrusted file into plain H.264 + AAC, so players only ever decode what this server made. */
 	void transcodeVideo(Path in, Path out, int maxHeight, long maxSeconds) throws IOException {
 		List<String> command = base();

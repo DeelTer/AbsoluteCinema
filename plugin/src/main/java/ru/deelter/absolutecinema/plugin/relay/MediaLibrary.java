@@ -51,7 +51,14 @@ public final class MediaLibrary {
 			if (entry == null || !key.equals(entry.key()) || !Files.isRegularFile(folder.getParent().resolve(entry.file()))) {
 				return null;
 			}
-			return entry;
+			// a language whose file is gone (deleted by hand) is not offered
+			List<String> tracks = entry.tracks().stream()
+					.filter(t -> ru.deelter.absolutecinema.sync.MediaInfo.safeLanguage(t) && Files.isRegularFile(folder
+							.getParent().resolve(ru.deelter.absolutecinema.sync.MediaInfo.trackFile(entry.file(), t))))
+					.toList();
+			return tracks.size() == entry.tracks().size() ? entry
+					: new MediaEntry(entry.key(), entry.file(), entry.cover(), entry.title(), entry.artist(),
+					entry.durationNanos(), entry.audioOnly(), entry.source(), entry.live(), entry.language(), tracks);
 		} catch (IOException | RuntimeException e) {
 			return null;
 		}
@@ -91,7 +98,8 @@ public final class MediaLibrary {
 						// still being uploaded, next time
 					}
 				}
-				if (name.matches("[a-z0-9-]{1,80}\\.(mp4|m4a|mp3|ogg|webm)")) {
+				// "--": the sound of an import in another language, not a file of the admin's
+				if (name.matches("[a-z0-9-]{1,80}\\.(mp4|m4a|mp3|ogg|webm)") && !name.contains("--")) {
 					names.add(name);
 				}
 			}
@@ -217,6 +225,14 @@ public final class MediaLibrary {
 		List<String> names = new ArrayList<>(List.of(key + ".json", key + ".jpg", key + ".png"));
 		for (String extension : MEDIA_EXTENSIONS) {
 			names.add(key + "." + extension);
+		}
+		// its sound in other languages
+		try (Stream<Path> files = Files.list(folder)) {
+			files.map(f -> f.getFileName().toString())
+					.filter(n -> n.startsWith(key + "--") && n.endsWith(".m4a"))
+					.forEach(names::add);
+		} catch (IOException ignored) {
+			// nothing more to find
 		}
 		for (String name : names) {
 			Path file = folder.resolve(name);

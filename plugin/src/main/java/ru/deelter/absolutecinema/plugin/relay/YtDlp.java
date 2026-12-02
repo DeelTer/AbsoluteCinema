@@ -1,5 +1,7 @@
 package ru.deelter.absolutecinema.plugin.relay;
 
+import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 
@@ -7,7 +9,9 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.function.DoubleConsumer;
 import java.util.stream.Stream;
 
@@ -24,8 +28,12 @@ final class YtDlp {
 		}
 	}
 
-	/** What the download left: the media file, the thumbnail if any, and what the site said about it. */
-	record Result(Path media, Path thumbnail, JsonObject info) {
+	/**
+	 * What the download left: the media file, the thumbnail if any, and what the site said about it.
+	 *
+	 * @param infoFile yt-dlp's own description of the video, for more downloads from it; null if none
+	 */
+	record Result(Path media, Path thumbnail, JsonObject info, Path infoFile) {
 	}
 
 	/** How to run yt-dlp: its executable, or python3 and its zipapp. */
@@ -118,7 +126,136 @@ final class YtDlp {
 				// metadata is optional
 			}
 		}
-		return new Result(media, thumbnail, json);
+		return new Result(media, thumbnail, json, info);
+	}
+
+	/**
+	 * Downloads more formats of a video already described in {@code infoFile} (format IDs from its list), without
+	 * visiting the page again.
+	 *
+	 * @return each format's file, for the ones that arrived
+	 */
+	Map<String, Path> formats(Path infoFile, List<String> ids, Path folder, ImportSettings settings) throws IOException {
+		Map<String, Path> files = new LinkedHashMap<>();
+		if (ids.isEmpty()) {
+			return files;
+		}
+		for (String id : ids) {
+			if (!id.matches("[A-Za-z0-9_-]{1,40}")) {
+				throw new IOException("unexpected format " + id);
+			}
+		}
+		List<String> command = new ArrayList<>(runner);
+		command.addAll(List.of(
+				"--ignore-config", "--no-plugin-dirs", "--no-cache-dir", "--no-mtime", "--no-colors",
+				"--max-filesize", Long.toString(settings.maxFileBytes()),
+				"--ffmpeg-location", ffmpeg.toString(),
+				"--load-info-json", infoFile.toString(),
+				"-f", String.join(",", ids),
+				"-o", folder.resolve("format-%(format_id)s.%(ext)s").toString()));
+		if (!settings.proxy().isBlank()) {
+			command.addAll(List.of("--proxy", settings.proxy()));
+		}
+		if (!settings.cookiesFile().isBlank() && Files.isRegularFile(Path.of(settings.cookiesFile()))) {
+			command.addAll(List.of("--cookies", settings.cookiesFile()));
+		}
+		Processes.Result result = Processes.run(command, 3600, null);
+		try (Stream<Path> list = Files.list(folder)) {
+			for (Path file : list.toList()) {
+				String name = file.getFileName().toString();
+				for (String id : ids) {
+					if (name.startsWith("format-" + id + ".") && !name.endsWith(".part") && Files.size(file) > 0) {
+						files.put(id, file);
+					}
+				}
+			}
+		}
+		if (files.isEmpty() && !result.ok()) {
+			throw new IOException(explain(result.tail()));
+		}
+		return files;
+	}
+
+	/** The language the video's own sound is in ({@code en-us}), or empty: YouTube marks it as the original. */
+	static String originalLanguage(JsonObject info) {
+		JsonArray formats = info.has("formats") && info.get("formats").isJsonArray()
+				? info.getAsJsonArray("formats") : new JsonArray();
+		for (JsonElement element : formats) {
+			if (element instanceof JsonObject format && audio(format) && text(format, "language") != null
+					&& format.has("language_preference") && format.get("language_preference").isJsonPrimitive()
+					&& format.get("language_preference").getAsInt() >= 10) {
+				return language(text(format, "language"));
+			}
+		}
+		return language(text(info, "language"));
+	}
+
+	/**
+	 * For each wanted language the video has besides its own, the best audio-only format: AAC in M4A first, the
+	 * best of those within 160 kbit/s, never a streaming playlist.
+	 *
+	 * @return language as on the relay ({@code en-us}) to format ID, in the order wanted
+	 */
+	static Map<String, String> pickAudio(JsonObject info, List<String> wanted, String original) {
+		Map<String, String> picked = new LinkedHashMap<>();
+		JsonArray formats = info.has("formats") && info.get("formats").isJsonArray()
+				? info.getAsJsonArray("formats") : new JsonArray();
+		for (String want : wanted) {
+			if (sameLanguage(original, want)) {
+				continue;
+			}
+			JsonObject best = null;
+			for (JsonElement element : formats) {
+				if (!(element instanceof JsonObject format) || !audio(format)) {
+					continue;
+				}
+				String language = language(text(format, "language"));
+				String protocol = text(format, "protocol");
+				String id = text(format, "format_id");
+				if (language.isEmpty() || !sameLanguage(language, want) || id == null || protocol == null
+						|| !protocol.startsWith("http") || picked.containsKey(language)) {
+					continue;
+				}
+				if (best == null || score(format) > score(best)) {
+					best = format;
+				}
+			}
+			if (best != null) {
+				picked.put(language(text(best, "language")), text(best, "format_id"));
+			}
+		}
+		return picked;
+	}
+
+	private static double score(JsonObject format) {
+		double abr = format.has("abr") && format.get("abr").isJsonPrimitive() ? format.get("abr").getAsDouble() : 0;
+		boolean m4a = "m4a".equals(text(format, "ext"));
+		// within the cap: higher is better; over it: lower is better, below anything within
+		double rate = abr <= 160 ? abr : -abr;
+		return (m4a ? 10_000 : 0) + rate;
+	}
+
+	private static boolean audio(JsonObject format) {
+		return "none".equals(text(format, "vcodec")) && text(format, "acodec") != null
+				&& !"none".equals(text(format, "acodec"));
+	}
+
+	private static String text(JsonObject json, String key) {
+		JsonElement value = json.get(key);
+		return value != null && value.isJsonPrimitive() ? value.getAsString() : null;
+	}
+
+	/** {@code en-US} becomes {@code en-us}; anything that couldn't name a file becomes empty. */
+	static String language(String code) {
+		if (code == null) {
+			return "";
+		}
+		String clean = code.strip().toLowerCase(java.util.Locale.ROOT).replace('_', '-');
+		return ru.deelter.absolutecinema.sync.MediaInfo.safeLanguage(clean) ? clean : "";
+	}
+
+	static boolean sameLanguage(String a, String b) {
+		return !a.isEmpty() && !b.isEmpty() && a.split("-")[0].equals(b.split("-")[0]);
 	}
 
 	/**

@@ -262,6 +262,8 @@ public final class MediaImporter implements AutoCloseable {
 			Path picture;
 			String title;
 			String artist;
+			String language = "";
+			Map<String, Path> tracks = new java.util.LinkedHashMap<>();
 			boolean audioOnly = source.audioOnly();
 			if (source.kind() == MediaSource.Kind.DIRECT) {
 				Path raw = work.resolve("download.bin");
@@ -316,6 +318,11 @@ public final class MediaImporter implements AutoCloseable {
 				audioOnly = audioOnly || !probe.video();
 				media = work.resolve(audioOnly ? "out.m4a" : "out.mp4");
 				ffmpeg.fastStart(result.media(), media);
+				if (!audioOnly && result.infoFile() != null && (source.kind() == MediaSource.Kind.YOUTUBE
+						|| source.kind() == MediaSource.Kind.YOUTUBE_SEARCH)) {
+					language = YtDlp.originalLanguage(result.info());
+					tracks = languages(ytDlp, ffmpeg, result, language, work, settings);
+				}
 				picture = result.thumbnail();
 				JsonObject info = result.info();
 				title = string(info, "track", string(info, "title", source.kind().label()));
@@ -341,7 +348,11 @@ public final class MediaImporter implements AutoCloseable {
 				throw new IOException("longer than sources.max-duration-minutes");
 			}
 			String extension = audioOnly ? ".m4a" : ".mp4";
-			if (!library.makeRoom(Files.size(media), pinned.get())) {
+			long size = Files.size(media);
+			for (Path track : tracks.values()) {
+				size += Files.size(track);
+			}
+			if (!library.makeRoom(size, pinned.get())) {
 				throw new IOException("cache is full of media in use: raise relay.cache-limit-mb");
 			}
 			String cover = "";
@@ -356,14 +367,63 @@ public final class MediaImporter implements AutoCloseable {
 					logger.debug("No cover for {}: {}", source.key(), e.getMessage());
 				}
 			}
+			String file = "media/" + source.key() + extension;
+			List<String> languages = new ArrayList<>();
+			for (Map.Entry<String, Path> track : tracks.entrySet()) {
+				String trackFile = ru.deelter.absolutecinema.sync.MediaInfo.trackFile(file, track.getKey());
+				if (ru.deelter.absolutecinema.sync.MediaInfo.safePath(trackFile)) {
+					Files.move(track.getValue(), library.folder().getParent().resolve(trackFile),
+							StandardCopyOption.REPLACE_EXISTING);
+					languages.add(track.getKey());
+				}
+			}
 			Files.move(media, library.folder().resolve(source.key() + extension), StandardCopyOption.REPLACE_EXISTING);
-			MediaEntry entry = new MediaEntry(source.key(), "media/" + source.key() + extension, cover,
-					trim(title), trim(artist), duration, audioOnly, source.kind().label());
+			MediaEntry entry = new MediaEntry(source.key(), file, cover, trim(title), trim(artist), duration, audioOnly,
+					source.kind().label(), false, language, languages);
 			library.save(entry);
 			return entry;
 		} finally {
 			deleteTree(work);
 		}
+	}
+
+	/**
+	 * The video's sound in the languages {@code sources.audio-languages} lists, when YouTube has them (dubbed or
+	 * auto-dubbed). Each is a separate small M4A; one that fails is left out, the video still plays.
+	 *
+	 * @return language to its file, ready to move into the cache
+	 */
+	private Map<String, Path> languages(YtDlp ytDlp, Ffmpeg ffmpeg, YtDlp.Result result, String original, Path work,
+	                                    ImportSettings settings) {
+		Map<String, Path> done = new java.util.LinkedHashMap<>();
+		if (settings.audioLanguages().isEmpty()) {
+			return done;
+		}
+		Map<String, String> picked = YtDlp.pickAudio(result.info(), settings.audioLanguages(), original);
+		if (picked.isEmpty()) {
+			return done;
+		}
+		try {
+			Path folder = Files.createDirectory(work.resolve("languages"));
+			Map<String, Path> files = ytDlp.formats(result.infoFile(), List.copyOf(picked.values()), folder, settings);
+			for (Map.Entry<String, String> language : picked.entrySet()) {
+				Path raw = files.get(language.getValue());
+				if (raw == null) {
+					continue;
+				}
+				try {
+					Path out = folder.resolve("track-" + language.getKey() + ".m4a");
+					ffmpeg.remuxAudio(raw, out);
+					done.put(language.getKey(), out);
+				} catch (IOException e) {
+					logger.debug("No {} sound: {}", language.getKey(), e.getMessage());
+				}
+			}
+			logger.info("Sound in {} besides the original ({})", done.keySet(), original.isEmpty() ? "?" : original);
+		} catch (IOException e) {
+			logger.warn("Other languages of the sound failed: {}", e.getMessage());
+		}
+		return done;
 	}
 
 	private static final int MAX_PHOTOS = 10;
@@ -433,7 +493,7 @@ public final class MediaImporter implements AutoCloseable {
 		if (tweet.get("author") instanceof JsonObject author) {
 			info.addProperty("uploader", string(author, "name", string(author, "screen_name", "")));
 		}
-		return new YtDlp.Result(out, pictures.getFirst(), info);
+		return new YtDlp.Result(out, pictures.getFirst(), info, null);
 	}
 
 	private MediaEntry pngCover(MediaEntry entry) {

@@ -63,6 +63,12 @@ public final class ClientScreen {
 	public final java.util.Map<UUID, Float> headShown = new java.util.HashMap<>();
 
 	MediaCache.Download download;
+	/** The sound in another language, when one is wanted and the server has it; null: the sound in {@link #download}. */
+	MediaCache.Download audioDownload;
+	/** Language of {@link #audioDownload}, null for the original. */
+	String audioTrack;
+	/** The other language failed to download: the original plays until the media changes. */
+	boolean audioTrackFailed;
 	MediaPlayer player;
 	boolean readySent;
 	int ticksToReport;
@@ -101,6 +107,16 @@ public final class ClientScreen {
 
 	public MediaCache.Download download() {
 		return download;
+	}
+
+	/** Language of the sound in another language that plays, null for the original. */
+	public String audioTrack() {
+		return audioTrack;
+	}
+
+	/** The download of the sound in another language, or null. */
+	public MediaCache.Download audioDownload() {
+		return audioDownload;
 	}
 
 	/** The way the front looks, a unit vector. */

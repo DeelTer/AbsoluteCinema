@@ -344,12 +344,18 @@ public final class ScreenRegistry {
 				screen.download = MediaCache.INSTANCE.acquire(relay.resolve(screen.media.file()),
 						screen.media.durationNanos());
 			}
+			if (screen.download != null) {
+				pickSound(screen, relay, config);
+			}
 			if (screen.download != null && !screen.media.live()) {
 				// the download keeps only a stretch ahead of where playback is, not the whole file
 				long playhead = screen.player != null ? screen.player.position()
 						: screen.solo != null ? screen.solo.positionAt(localNow)
 						: serverNow >= 0 ? screen.timeline.positionAt(serverNow) : -1;
 				screen.download.playhead(playhead);
+				if (screen.audioDownload != null) {
+					screen.audioDownload.playhead(playhead);
+				}
 			}
 			boolean wanted = config.playback && ffmpeg != null && serverNow >= 0 && screen.download != null
 					&& active.contains(screen);
@@ -358,8 +364,8 @@ public final class ScreenRegistry {
 			}
 			if (wanted && screen.player == null) {
 				int[] size = textureSize(screen.info, config.qualityHeight());
-				screen.player = new MediaPlayer(ffmpeg, screen.download, screen.media.audioOnly(), size[0], size[1],
-						screen.media.durationNanos(), screen.media.live());
+				screen.player = new MediaPlayer(ffmpeg, screen.download, screen.audioDownload, screen.media.audioOnly(),
+						size[0], size[1], screen.media.durationNanos(), screen.media.live());
 			}
 			if (screen.player != null) {
 				follow(screen, serverNow, localNow);
@@ -431,8 +437,13 @@ public final class ScreenRegistry {
 			return;
 		}
 		long duration = screen.media.durationNanos();
-		long buffered = duration > 0 ? (long) (duration * (double) screen.download.progress()) : 0;
-		boolean ready = screen.media.live() || screen.download.complete()
+		// with the sound in another language both must have arrived: the slower one counts
+		float progress = screen.audioDownload == null ? screen.download.progress()
+				: Math.min(screen.download.progress(), screen.audioDownload.progress());
+		boolean complete = screen.download.complete()
+				&& (screen.audioDownload == null || screen.audioDownload.complete());
+		long buffered = duration > 0 ? (long) (duration * (double) progress) : 0;
+		boolean ready = screen.media.live() || complete
 				|| duration > 0 && buffered >= Math.min(duration, config.readySeconds * 1_000_000_000L);
 		UUID id = screen.id();
 		int generation = screen.generation;
@@ -483,10 +494,41 @@ public final class ScreenRegistry {
 		ScreenTextures.releaseVideo(screen);
 	}
 
+	/**
+	 * Which sound plays: the main file's, or another language's when one is wanted and the server has it. A change
+	 * (the setting, or a failed download) starts the player again with the other sound, picture and place kept.
+	 */
+	private void pickSound(ClientScreen screen, java.net.URI relay, ClientConfig config) {
+		if (screen.audioDownload != null && screen.audioDownload.failed()) {
+			ru.deelter.absolutecinema.client.Debug.log("sound in '{}' failed ({}): the original plays",
+					screen.audioTrack, screen.audioDownload.error());
+			screen.audioTrackFailed = true;
+		}
+		String track = screen.audioTrackFailed || screen.media.audioOnly() ? null
+				: screen.media.trackFor(config.wantedAudioLanguage());
+		if (java.util.Objects.equals(track, screen.audioTrack)) {
+			return;
+		}
+		disposePlayer(screen);
+		MediaCache.INSTANCE.release(screen.audioDownload);
+		screen.audioDownload = null;
+		screen.audioTrack = null;
+		String file = track == null ? null : MediaInfo.trackFile(screen.media.file(), track);
+		if (file != null && MediaInfo.safePath(file)) {
+			screen.audioTrack = track;
+			screen.audioDownload = MediaCache.INSTANCE.acquire(relay.resolve(file), screen.media.durationNanos());
+			ru.deelter.absolutecinema.client.Debug.log("screen '{}': sound in '{}'", screen.info.name(), track);
+		}
+	}
+
 	private void dispose(ClientScreen screen) {
 		disposePlayer(screen);
 		MediaCache.INSTANCE.release(screen.download);
 		screen.download = null;
+		MediaCache.INSTANCE.release(screen.audioDownload);
+		screen.audioDownload = null;
+		screen.audioTrack = null;
+		screen.audioTrackFailed = false;
 		screen.coverRequested = false;
 		ScreenTextures.releaseCover(screen);
 	}

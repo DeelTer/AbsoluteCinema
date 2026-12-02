@@ -65,6 +65,11 @@ public final class ClientConfig {
 	// files without "version" are from 1.0.0 and get migrated on load
 	/** Detailed logs of downloads, FFmpeg and sync in latest.log, tagged [cinema-debug]. */
 	public boolean debug = false;
+	/**
+	 * Language of the sound, when a video has several (YouTube dubs): "auto" follows the game's language,
+	 * "original" always the video's own, or a code like "ru" or "en". Missing languages fall back to the original.
+	 */
+	public String audioLanguage = "auto";
 	/** Where FFmpeg comes from: "auto" (its own site, the server if that fails), "direct" or "server". */
 	public String ffmpegSource = "auto";
 	/** Use an FFmpeg already on this computer (on PATH) instead of downloading one. */
@@ -157,8 +162,27 @@ public final class ClientConfig {
 		return new ClientConfig();
 	}
 
+	/** The language to hear ("ru"), or null for the video's own. */
+	public String wantedAudioLanguage() {
+		if (audioLanguage.equals("original")) {
+			return null;
+		}
+		if (!audioLanguage.equals("auto")) {
+			return audioLanguage;
+		}
+		String game = net.minecraft.client.Minecraft.getInstance().getLanguageManager().getSelected();
+		String code = game == null ? "" : game.toLowerCase(java.util.Locale.ROOT).split("_")[0];
+		return ru.deelter.absolutecinema.sync.MediaInfo.safeLanguage(code) ? code : null;
+	}
+
 	private void clamp() {
 		volume = Math.clamp(volume, 0, 500);
+		audioLanguage = audioLanguage == null ? "auto" : audioLanguage.strip().toLowerCase(java.util.Locale.ROOT)
+				.replace('_', '-');
+		if (!audioLanguage.equals("auto") && !audioLanguage.equals("original")
+				&& !ru.deelter.absolutecinema.sync.MediaInfo.safeLanguage(audioLanguage)) {
+			audioLanguage = "auto";
+		}
 		if (!java.util.List.of("auto", "direct", "server").contains(ffmpegSource)) {
 			ffmpegSource = "auto";
 		}

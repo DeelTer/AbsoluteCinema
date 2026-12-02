@@ -49,6 +49,11 @@ public final class PaperGameTest implements FabricClientGameTest {
 				liveScenario(context, live);
 				return;
 			}
+			String dub = System.getProperty("cinema.test.dub");
+			if (dub != null) {
+				dubScenario(context, dub);
+				return;
+			}
 			String links = System.getProperty("cinema.test.links");
 			if (links != null) {
 				linksScenario(context, links.split(","));
@@ -268,6 +273,55 @@ public final class PaperGameTest implements FabricClientGameTest {
 			throw new AssertionError("the live stream does not play: " + first + " -> " + later);
 		}
 		command(context, "cinema screen remove live");
+		context.waitTicks(SECOND);
+	}
+
+	/** A video dubbed into several languages: the player hears Russian, then the original once asked for it. */
+	private static void dubScenario(ClientGameTestContext context, String link) {
+		step("dubbed video " + link);
+		var config = ru.deelter.absolutecinema.client.config.ClientConfig.get();
+		context.runOnClient(mc -> config.audioLanguage = "ru");
+		command(context, "tp @s 0 -60 0 180 0");
+		command(context, "fill -6 -60 -6 6 -52 -6 minecraft:smooth_stone");
+		command(context, "cinema screen remove dub");
+		context.waitTicks(10);
+		command(context, "cinema screen create dub 4 2.25");
+		ClientScreen screen = waitScreen(context, s -> "dub".equals(s.info.name()), 10 * SECOND, "screen dub");
+		command(context, "cinema play dub " + link);
+		context.waitFor(mc -> screen.media != null, 600 * SECOND);
+		log("media " + screen.media);
+		if (!screen.media.tracks().contains("ru")) {
+			throw new AssertionError("no Russian sound offered: " + screen.media.language() + " " + screen.media.tracks());
+		}
+		context.waitFor(mc -> screen.phase == Phase.PLAYING && screen.player() != null && "ru".equals(screen.audioTrack())
+				&& screen.player().position() > 3_000_000_000L && screen.player().error() == null, 120 * SECOND);
+		long level = 0;
+		for (int i = 0; i < 40; i++) {
+			context.waitTicks(2);
+			level += Math.round(context.computeOnClient(mc -> screen.player().level()) * 100);
+		}
+		float fetched = context.computeOnClient(mc -> screen.audioDownload().progress());
+		log("Russian sound plays at " + screen.player().position() / 1_000_000 + " ms, loudness " + level
+				+ ", its file " + Math.round(fetched * 100) + " % here");
+		// the test client's sound is muted (loudness reads 0 in every scenario): that the file comes in is the proof
+		if (fetched <= 0 || screen.audioDownload().failed()) {
+			throw new AssertionError("the Russian sound is not downloaded: " + screen.audioDownload().error());
+		}
+		context.takeScreenshot("cinema-dub-ru");
+
+		step("back to the original");
+		context.runOnClient(mc -> config.audioLanguage = "original");
+		context.waitFor(mc -> screen.audioTrack() == null && screen.player() != null
+				&& screen.player().position() > 5_000_000_000L, 60 * SECOND);
+		long before = context.computeOnClient(mc -> screen.player().position());
+		context.waitTicks(3 * SECOND);
+		long after = context.computeOnClient(mc -> screen.player().position());
+		log("original sound: " + before / 1_000_000 + " -> " + after / 1_000_000 + " ms");
+		if (after - before < 2_000_000_000L) {
+			throw new AssertionError("does not play after switching back");
+		}
+		context.runOnClient(mc -> config.audioLanguage = "auto");
+		command(context, "cinema screen remove dub");
 		context.waitTicks(SECOND);
 	}
 

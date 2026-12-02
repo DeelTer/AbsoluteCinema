@@ -23,6 +23,7 @@ public final class MediaPlayer implements AutoCloseable {
 
 	private final Path ffmpeg;
 	private final MediaCache.Download download;
+	private final MediaCache.Download sound;
 	private final boolean audioOnly;
 	private final int width;
 	private final int height;
@@ -64,9 +65,16 @@ public final class MediaPlayer implements AutoCloseable {
 
 	public MediaPlayer(Path ffmpeg, MediaCache.Download download, boolean audioOnly, int width, int height,
 	                   long durationNanos, boolean live) {
+		this(ffmpeg, download, null, audioOnly, width, height, durationNanos, live);
+	}
+
+	/** @param sound the sound in another language, or null for the sound in {@code download} */
+	public MediaPlayer(Path ffmpeg, MediaCache.Download download, MediaCache.Download sound, boolean audioOnly, int width,
+	                   int height, long durationNanos, boolean live) {
 		this.live = live;
 		this.ffmpeg = ffmpeg;
 		this.download = download;
+		this.sound = sound;
 		this.audioOnly = audioOnly;
 		this.width = width;
 		this.height = height;
@@ -267,7 +275,7 @@ public final class MediaPlayer implements AutoCloseable {
 				video = new VideoDecoder(ffmpeg, input, start, width, height, config.fps, config.hardwareDecoding,
 						pool);
 			}
-			audio = new AudioOutput(ffmpeg, input, start, config.spatialAudio);
+			audio = new AudioOutput(ffmpeg, sound != null ? sound.input() : input, start, config.spatialAudio);
 			error = null;
 		} catch (IOException e) {
 			error = e.getMessage();
