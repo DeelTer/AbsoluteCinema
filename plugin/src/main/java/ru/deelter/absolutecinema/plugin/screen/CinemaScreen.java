@@ -26,6 +26,8 @@ public final class CinemaScreen {
 		long bufferedNanos;
 		boolean ready;
 		long positionNanos = -1;
+		/** When {@link #positionNanos} was heard. */
+		long positionAtNanos;
 		long lastHeardNanos;
 	}
 

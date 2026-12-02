@@ -436,6 +436,7 @@ public final class ScreenRegistry {
 				|| duration > 0 && buffered >= Math.min(duration, config.readySeconds * 1_000_000_000L);
 		UUID id = screen.id();
 		int generation = screen.generation;
+		boolean playing = screen.player != null && screen.phase == Phase.PLAYING;
 		if (screen.phase == Phase.LOADING || !screen.readySent) {
 			screen.readySent = ready;
 			link.send(Protocol.C_BUFFER, out -> {
@@ -445,9 +446,13 @@ public final class ScreenRegistry {
 				out.writeBoolean(ready);
 			});
 			screen.ticksToReport = REPORT_TICKS;
-			return;
+			// playing while still short of the "ready" buffer (the start didn't wait for everyone): the place
+			// must still go out, or the others saw only the downloaded amount, as if this viewer were far behind
+			if (!playing) {
+				return;
+			}
 		}
-		if (screen.player != null && screen.phase == Phase.PLAYING) {
+		if (playing) {
 			long position = screen.player.position();
 			link.send(Protocol.C_POSITION, out -> {
 				Wire.writeUuid(out, id);
@@ -455,7 +460,7 @@ public final class ScreenRegistry {
 				out.writeLong(position);
 			});
 		}
-		screen.ticksToReport = POSITION_TICKS;
+		screen.ticksToReport = screen.readySent ? POSITION_TICKS : REPORT_TICKS;
 	}
 
 	/** Texture of the screen's shape, {@code quality} pixels high, both sides even, at most 1920 wide. */

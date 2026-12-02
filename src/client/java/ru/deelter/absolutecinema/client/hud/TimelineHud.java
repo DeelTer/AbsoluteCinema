@@ -60,12 +60,16 @@ public final class TimelineHud {
 		graphics.fill(left, barY, left + filled, barY + 2, FILL);
 
 		UUID self = mc.player.getUUID();
+		// the list comes once a second: carried forward by its age while playing, as the others play on too
+		long age = screen.phase == Phase.PLAYING
+				? Math.clamp(System.nanoTime() - screen.viewersAt, 0, 1_500_000_000L) : 0;
 		for (ClientScreen.Viewer viewer : screen.viewers) {
 			if (viewer.player().equals(self)) {
 				continue;
 			}
-			drawHead(graphics, mc, viewer.player(), viewer.positionNanos(), duration, left, width, barY,
-					!viewer.ready(), own - viewer.positionNanos() > LATE_NANOS && screen.phase == Phase.PLAYING);
+			long position = Math.min(duration, viewer.positionNanos() + age);
+			drawHead(graphics, mc, viewer.player(), position, duration, left, width, barY,
+					!viewer.ready(), own - position > LATE_NANOS && screen.phase == Phase.PLAYING);
 		}
 		drawHead(graphics, mc, self, own, duration, left, width, barY, false, false);
 		if (screen.phase == Phase.PAUSED) {

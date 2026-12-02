@@ -615,7 +615,8 @@ public final class ScreenManager {
 		}
 		CinemaScreen.Viewer viewer = screen.viewer(player.getUniqueId());
 		viewer.positionNanos = Math.max(0, positionNanos);
-		viewer.lastHeardNanos = now();
+		viewer.positionAtNanos = now();
+		viewer.lastHeardNanos = viewer.positionAtNanos;
 	}
 
 	public void onWindowPose(Player player, WindowPose pose) {
@@ -1152,6 +1153,20 @@ public final class ScreenManager {
 		}
 	}
 
+	/**
+	 * Where a viewer is now. A report is up to a second old: while the screen plays, it is carried forward by its
+	 * age (at most 1.5 s, so a viewer that really stalls still shows), else every report looked a second or two
+	 * behind and an in-sync viewer got the "late" mark. A viewer that hasn't said yet stands at the screen's place,
+	 * never at how much it has downloaded (that is not a position: it showed in-sync viewers at the start).
+	 */
+	private static long viewerPosition(CinemaScreen screen, CinemaScreen.Viewer viewer, long now) {
+		if (viewer.positionNanos < 0) {
+			return Math.max(0, screen.positionNanos(now));
+		}
+		long age = screen.getPhase() == Phase.PLAYING ? Math.clamp(now - viewer.positionAtNanos, 0, 1_500_000_000L) : 0;
+		return viewer.positionNanos + age;
+	}
+
 	private void broadcastViewers(CinemaScreen screen) {
 		List<Player> audience = audience(screen);
 		if (audience.isEmpty()) {
@@ -1175,7 +1190,7 @@ public final class ScreenManager {
 					Map.Entry<UUID, CinemaScreen.Viewer> entry = heard.get(i);
 					Wire.writeUuid(out, entry.getKey());
 					CinemaScreen.Viewer viewer = entry.getValue();
-					out.writeLong(viewer.positionNanos >= 0 ? viewer.positionNanos : viewer.bufferedNanos);
+					out.writeLong(viewerPosition(screen, viewer, now));
 					out.writeBoolean(viewer.ready);
 				}
 		});
