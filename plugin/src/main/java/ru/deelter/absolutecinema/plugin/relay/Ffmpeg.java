@@ -116,6 +116,43 @@ final class Ffmpeg {
 		check(Processes.run(command, 600, null), "picture");
 	}
 
+	/**
+	 * Several pictures, one after another for {@code each} seconds, on one 16:9 canvas so none is cut. Like
+	 * {@link #stillVideo}: two frames a second, music under them or silence.
+	 */
+	void slideshow(List<Path> pictures, Path out, int maxHeight, int each, Path music) throws IOException {
+		int height = Math.max(144, Math.min(maxHeight, 1080)) & ~1;
+		int width = (height * 16 / 9 + 1) & ~1;
+		int total = each * pictures.size();
+		List<String> command = base();
+		StringBuilder graph = new StringBuilder();
+		for (int i = 0; i < pictures.size(); i++) {
+			command.addAll(List.of("-loop", "1", "-framerate", "2", "-t", Integer.toString(each),
+					"-i", pictures.get(i).toString()));
+			graph.append('[').append(i).append(":v]scale=").append(width).append(':').append(height)
+					.append(":force_original_aspect_ratio=decrease:flags=bicubic,pad=").append(width).append(':')
+					.append(height).append(":(ow-iw)/2:(oh-ih)/2,setsar=1,fps=2,format=yuv420p[v").append(i).append("];");
+		}
+		for (int i = 0; i < pictures.size(); i++) {
+			graph.append("[v").append(i).append(']');
+		}
+		graph.append("concat=n=").append(pictures.size()).append(":v=1:a=0[v]");
+		int audio = pictures.size();
+		if (music != null) {
+			command.addAll(List.of("-stream_loop", "-1", "-i", music.toString()));
+			graph.append(";[").append(audio).append(":a]afade=t=out:st=").append(Math.max(0, total - 2))
+					.append(":d=2[a]");
+		} else {
+			command.addAll(List.of("-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo"));
+		}
+		command.addAll(List.of("-filter_complex", graph.toString(), "-map", "[v]",
+				"-map", music != null ? "[a]" : audio + ":a:0", "-t", Integer.toString(total),
+				"-c:v", "libx264", "-preset", "veryfast", "-tune", "stillimage", "-crf", "20", "-r", "2", "-g", "2",
+				"-c:a", "aac", "-b:a", music != null ? "96k" : "32k", "-ac", "2", "-movflags", "+faststart", "-y",
+				out.toString()));
+		check(Processes.run(command, 900, null), "slideshow");
+	}
+
 	void transcodeAudio(Path in, Path out, long maxSeconds) throws IOException {
 		List<String> command = base();
 		command.addAll(List.of("-i", in.toString(), "-t", Long.toString(maxSeconds), "-map", "0:a:0", "-vn",

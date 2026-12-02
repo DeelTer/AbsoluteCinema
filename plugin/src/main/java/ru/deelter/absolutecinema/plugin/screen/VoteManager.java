@@ -17,9 +17,11 @@ import java.util.Set;
 import java.util.UUID;
 
 /**
- * Lets players without rights change a server screen together, so one passer-by can't stop a film for everyone.
- * A request starts a vote among those who hear the screen; it passes when {@code votes.share} of them agree
- * within {@code votes.seconds}. One vote per screen at a time; asking for the same thing counts as a yes.
+ * Lets players change a server screen together, so one passer-by can't stop a film for everyone: players without
+ * rights for anything, and (with {@code votes.shared-screens}) everyone but admins for skipping, clearing and
+ * playing at once while others watch. A request starts a vote among those who hear the screen; it passes when more
+ * than {@code votes.share} of them say yes within {@code votes.seconds}, and fails as soon as the no votes make that
+ * impossible. One vote per screen at a time; asking for the same thing counts as a yes.
  */
 public final class VoteManager {
 
@@ -47,6 +49,7 @@ public final class VoteManager {
 	private static final class Vote {
 		final Proposal proposal;
 		final Set<UUID> yes = new HashSet<>();
+		final Set<UUID> no = new HashSet<>();
 		final long deadline;
 
 		Vote(Proposal proposal, long deadline) {
@@ -94,7 +97,7 @@ public final class VoteManager {
 		Vote running = votes.get(screen.getId());
 		if (running != null) {
 			if (running.proposal.same(proposal)) {
-				cast(player, screen, running);
+				cast(player, screen, running, true);
 			} else {
 				screens.tell(player, "vote-busy");
 			}
@@ -108,38 +111,52 @@ public final class VoteManager {
 		}
 	}
 
-	/** {@code /cinema vote}: yes to the vote at the screen the player hears. */
-	public void voteYes(Player player) {
+	/** {@code /cinema vote [yes|no]}: a say in the vote at the screen the player hears. */
+	public void vote(Player player, boolean yes) {
 		for (Map.Entry<UUID, Vote> entry : List.copyOf(votes.entrySet())) {
 			CinemaScreen screen = screens.byId(entry.getKey());
 			if (screen != null && screens.audience(screen).contains(player)) {
-				cast(player, screen, entry.getValue());
+				cast(player, screen, entry.getValue(), yes);
 				return;
 			}
 		}
 		screens.tell(player, "vote-none");
 	}
 
-	private void cast(Player player, CinemaScreen screen, Vote vote) {
-		if (vote.yes.add(player.getUniqueId())) {
-			screens.tell(player, "vote-counted", "yes", String.valueOf(vote.yes.size()),
+	private void cast(Player player, CinemaScreen screen, Vote vote, boolean yes) {
+		UUID id = player.getUniqueId();
+		boolean changed = yes ? vote.yes.add(id) : vote.no.add(id);
+		(yes ? vote.no : vote.yes).remove(id);
+		if (changed) {
+			screens.tell(player, yes ? "vote-counted" : "vote-counted-no", "yes", String.valueOf(vote.yes.size()),
 					"need", String.valueOf(needed(screen)));
 		}
 		check(screen, vote);
 	}
 
+	/** More than the share: with two watching, both must agree, so one of them alone never decides for the other. */
 	private int needed(CinemaScreen screen) {
-		return Math.max(1, (int) Math.ceil(screens.audience(screen).size() * share()));
+		int audience = screens.audience(screen).size();
+		return Math.clamp((int) Math.floor(audience * share()) + 1, 1, Math.max(1, audience));
 	}
 
-	/** @return whether the vote passed and was carried out */
+	/** @return whether the vote is decided: passed and carried out, or lost for good */
 	private boolean check(CinemaScreen screen, Vote vote) {
 		Set<UUID> present = new HashSet<>();
 		for (Player player : screens.audience(screen)) {
 			present.add(player.getUniqueId());
 		}
 		vote.yes.retainAll(present);
-		if (vote.yes.size() < needed(screen)) {
+		vote.no.retainAll(present);
+		int needed = needed(screen);
+		if (vote.no.size() > present.size() - needed) {
+			votes.remove(screen.getId());
+			for (Player player : screens.audience(screen)) {
+				screens.tell(player, "vote-failed");
+			}
+			return true;
+		}
+		if (vote.yes.size() < needed) {
 			return false;
 		}
 		votes.remove(screen.getId());
@@ -151,9 +168,11 @@ public final class VoteManager {
 	}
 
 	private void announce(CinemaScreen screen, Player starter, Vote vote, List<Player> audience) {
-		TagResolver yes = Placeholder.styling("yes", ClickEvent.runCommand("/cinema vote"));
+		TagResolver yes = Placeholder.styling("yes", ClickEvent.runCommand("/cinema vote yes"));
+		TagResolver no = Placeholder.styling("no", ClickEvent.runCommand("/cinema vote no"));
 		for (Player player : audience) {
-			Component message = plugin.getLang().getMessage("vote-started", player, yes,
+			// a new key: a server's older lang file still has "vote-started" without the "No" button
+			Component message = plugin.getLang().getMessage("vote-open", player, yes, no,
 					Placeholder.unparsed("player", starter.getName()),
 					Placeholder.unparsed("action", plugin.getLang().getRaw(vote.proposal.key(), player)),
 					Placeholder.unparsed("need", String.valueOf(needed(screen))),

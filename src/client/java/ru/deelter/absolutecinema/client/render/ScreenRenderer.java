@@ -440,11 +440,12 @@ public final class ScreenRenderer {
 		}
 		float size = Math.min(h * 0.1F, w * 0.06F);
 		float y = h - size * 2.2F;
-		quad(output, pose, white, -w, y - size * 0.6F, w, h, LIFT, 0xC0000000, false);
+		// above the dimmed end picture and the idle card (both at LIFT): at the same depth the strip flickered
+		quad(output, pose, white, -w, y - size * 0.6F, w, h, LIFT * 2, 0xC0000000, false);
 		text(output, pose, font, message, 0, y, size, color, false);
 		if (progress >= 0) {
 			float barH = Math.max(0.015F, size * 0.18F);
-			quad(output, pose, white, -w, h - barH, -w + 2 * w * Math.clamp(progress, 0F, 1F), h, LIFT * 2, ACCENT,
+			quad(output, pose, white, -w, h - barH, -w + 2 * w * Math.clamp(progress, 0F, 1F), h, LIFT * 2.5F, ACCENT,
 					false);
 		}
 	}

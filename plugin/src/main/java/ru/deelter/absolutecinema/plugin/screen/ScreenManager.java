@@ -666,6 +666,16 @@ public final class ScreenManager {
 				: player.hasPermission("absolutecinema.control");
 	}
 
+	/**
+	 * On a server screen that others watch too, skipping, clearing and playing at once go to a vote even for players
+	 * with rights: one of them can't throw away what the rest watch. Adding to the queue stays free (it waits its
+	 * turn), and admins are never asked.
+	 */
+	private boolean sharedVote(Player player, CinemaScreen screen) {
+		return !screen.personal() && !player.hasPermission("absolutecinema.admin") && votes.enabled()
+				&& plugin.getConfig().getBoolean("votes.shared-screens", true) && audience(screen).size() >= 2;
+	}
+
 	public void onControl(Player player, UUID screenId, byte action, long argument) {
 		CinemaScreen screen = controlled(screens.get(screenId));
 		if (screen == null || !knows(player, screen)) {
@@ -680,6 +690,13 @@ public final class ScreenManager {
 				if (tooSoon(lastProposal, player, settings.importCooldownNanos())) {
 					return;
 				}
+				votes.propose(player, screen, new VoteManager.Proposal(action, argument, null, false));
+			}
+			return;
+		}
+		if ((action == Protocol.ACTION_SKIP || action == Protocol.ACTION_STOP) && screen.getMedia() != null
+				&& sharedVote(player, screen)) {
+			if (!tooSoon(lastProposal, player, settings.importCooldownNanos())) {
 				votes.propose(player, screen, new VoteManager.Proposal(action, argument, null, false));
 			}
 			return;
@@ -805,6 +822,23 @@ public final class ScreenManager {
 			}
 			votes.propose(player, screen, new VoteManager.Proposal(VoteManager.Proposal.PLAY, 0, input, queue));
 			return;
+		}
+		if (!queue && screen.getMedia() != null && sharedVote(player, screen)) {
+			if (MediaImporter.isPlaylist(input)) {
+				// a whole list "now" would push everyone's picks aside: it waits its turn like any other
+				queue = true;
+			} else {
+				if (MediaSource.parse(input, importer.settings().directLinks()) == null) {
+					tell(player, "source-invalid");
+					return;
+				}
+				if (tooSoon(lastProposal, player, settings.importCooldownNanos())) {
+					tell(player, "cooldown", "seconds", String.valueOf(settings.importCooldownNanos() / 1_000_000_000L));
+					return;
+				}
+				votes.propose(player, screen, new VoteManager.Proposal(VoteManager.Proposal.PLAY, 0, input, false));
+				return;
+			}
 		}
 		boolean admin = player.hasPermission("absolutecinema.admin");
 		long now = now();

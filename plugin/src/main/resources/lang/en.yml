@@ -55,6 +55,8 @@ messages:
   window-created: "<!i><#FFD700>Cinema <#C7B9A6>» Your screen is in front of you. Right click it: menu. Right click the bar under it: take it, then wheel to move, Ctrl + wheel to resize"
   cooldown: "<!i><#EA4B3C>Cinema <#C7A6AB>» Wait <#EA4B3C><seconds> <#C7A6AB>s before the next link"
   vote-started: "<!i><#FFD700>Cinema <#C7B9A6>» <#FFD700><player> <#C7B9A6>wants to <#FFD700><action><#C7B9A6>. Needs <#FFD700><need> <#C7B9A6>votes within <seconds> s <yes><#FFD700>[Yes]</yes>"
+  vote-open: "<!i><#FFD700>Cinema <#C7B9A6>» <#FFD700><player> <#C7B9A6>wants to <#FFD700><action><#C7B9A6>. Needs <#FFD700><need> <#C7B9A6>yes votes within <seconds> s <yes><#7BD88F><b>[Yes]</b></yes> <no><#EA4B3C><b>[No]</b></no>"
+  vote-counted-no: "<!i><#FFD700>Cinema <#C7B9A6>» Your no counts. Yes: <#FFD700><yes>/<need>"
   vote-counted: "<!i><#FFD700>Cinema <#C7B9A6>» Your vote counts: <#FFD700><yes>/<need>"
   vote-passed: "<!i><#FFD700>Cinema <#C7B9A6>» Vote passed: <#FFD700><action>"
   vote-failed: "<!i><#EA4B3C>Cinema <#C7A6AB>» Not enough votes, nothing changes"

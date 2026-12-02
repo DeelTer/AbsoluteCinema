@@ -54,6 +54,8 @@ public final class LiveStreams implements AutoCloseable {
 		Process ytDlp;
 		Process ffmpeg;
 		volatile boolean stopped;
+		/** The broadcast's title, as yt-dlp tells it; empty until then. */
+		volatile String title = "";
 
 		Live(String key) {
 			this.key = key;
@@ -174,7 +176,7 @@ public final class LiveStreams implements AutoCloseable {
 		int height = settings.liveMaxHeight();
 		List<String> command = new ArrayList<>(tools.requireCommand(Tool.YT_DLP));
 		command.addAll(List.of("--ignore-config", "--no-plugin-dirs", "--no-cache-dir", "--no-colors",
-				"--no-warnings", "-g",
+				"--no-warnings", "-O", "TITLE %(title)s", "-O", "%(urls)s",
 				"-f", "bv*[height<=" + height + "][vcodec^=avc1]+ba/b[height<=" + height + "]/bv*[height<=" + height
 						+ "]+ba/b"));
 		if (tools.status(Tool.DENO).ready()) {
@@ -192,7 +194,10 @@ public final class LiveStreams implements AutoCloseable {
 		command.add(source.target());
 		List<String> urls = new ArrayList<>();
 		Processes.Result result = Processes.run(command, 90, line -> {
-			if (line.startsWith("http")) {
+			if (line.startsWith("TITLE ")) {
+				// YouTube adds the date and time to a live title: what it is, not when it was asked
+				live.title = line.substring(6).replaceFirst("\\s*\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2}$", "").strip();
+			} else if (line.startsWith("http")) {
 				synchronized (urls) {
 					urls.add(line.strip());
 				}
@@ -253,8 +258,12 @@ public final class LiveStreams implements AutoCloseable {
 						if (channel.equals("live") && parts.length > 1) {
 							channel = parts[parts.length - 2];
 						}
+						if (channel.startsWith("watch?")) {
+							channel = source.kind().label();
+						}
+						String name = live.title.isBlank() || live.title.equals("NA") ? channel : live.title;
 						live.ready.complete(new MediaEntry(live.key, "live/" + live.key + "/index.m3u8", "",
-								channel, source.kind().label(), 0, false, source.kind().label() + " • LIVE", true));
+								name, source.kind().label(), 0, false, source.kind().label() + " • LIVE", true));
 						return;
 					}
 				}

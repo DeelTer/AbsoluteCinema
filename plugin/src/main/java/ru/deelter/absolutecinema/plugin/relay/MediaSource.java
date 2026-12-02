@@ -34,6 +34,9 @@ public record MediaSource(Kind kind, String key, String target, boolean audioOnl
 		VK("VK Video"),
 		TWITCH("Twitch"),
 		KICK("Kick"),
+		/** A post on X (Twitter): its video, or its photos as a slideshow. */
+		TWITTER("X"),
+		TIKTOK("TikTok"),
 		DIRECT("Link"),
 		/** A file the admin put into the media folder. */
 		LOCAL("File");
@@ -59,6 +62,9 @@ public record MediaSource(Kind kind, String key, String target, boolean audioOnl
 	private static final Pattern TWITCH_VIDEO = Pattern.compile("/videos/(\\d{1,15})/?");
 	private static final Pattern YOUTUBE_CHANNEL_LIVE =
 			Pattern.compile("(/@[A-Za-z0-9._-]{1,100}|/channel/[A-Za-z0-9_-]{10,40}|/c/[A-Za-z0-9._-]{1,100})/live/?");
+	private static final Pattern X_STATUS = Pattern.compile("/(?:[A-Za-z0-9_]{1,15}|i(?:/web)?)/status/(\\d{1,25})(?:/.*)?");
+	private static final Pattern TIKTOK_VIDEO = Pattern.compile("/(@[A-Za-z0-9._-]{1,40})/video/(\\d{1,25})/?");
+	private static final Pattern TIKTOK_SHORT = Pattern.compile("/(?:t/)?([A-Za-z0-9]{5,20})/?");
 	private static final Pattern LOCAL_FILE = Pattern.compile("file:([a-z0-9-]{1,80}\\.(?:mp4|m4a|mp3|ogg|webm))");
 
 	/**
@@ -202,6 +208,32 @@ public record MediaSource(Kind kind, String key, String target, boolean audioOnl
 				}
 				String name = channel.group(1).toLowerCase(Locale.ROOT);
 				return new MediaSource(Kind.KICK, "kk-" + hash(name), "https://kick.com/" + name, false, true);
+			}
+			case "x.com", "twitter.com", "mobile.twitter.com", "mobile.x.com", "fxtwitter.com", "vxtwitter.com",
+					"fixupx.com", "fixvx.com" -> {
+				Matcher match = X_STATUS.matcher(path);
+				if (!match.matches()) {
+					return null;
+				}
+				return new MediaSource(Kind.TWITTER, "x-" + hash(match.group(1)), "https://x.com/i/status/" + match.group(1),
+						false);
+			}
+			case "tiktok.com", "m.tiktok.com" -> {
+				Matcher match = TIKTOK_VIDEO.matcher(path);
+				if (!match.matches()) {
+					return null;
+				}
+				return new MediaSource(Kind.TIKTOK, "tt-" + hash(match.group(2)),
+						"https://www.tiktok.com/" + match.group(1) + "/video/" + match.group(2), false);
+			}
+			case "vt.tiktok.com", "vm.tiktok.com" -> {
+				// a short link: yt-dlp follows it to the video
+				Matcher match = TIKTOK_SHORT.matcher(path);
+				if (!match.matches()) {
+					return null;
+				}
+				return new MediaSource(Kind.TIKTOK, "tt-" + hash(match.group(1)), "https://" + host + "/" + match.group(1) + "/",
+						false);
 			}
 			default -> {
 				if (!allowDirect) {

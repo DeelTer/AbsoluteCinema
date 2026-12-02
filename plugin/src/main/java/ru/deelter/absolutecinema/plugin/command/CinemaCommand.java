@@ -49,15 +49,19 @@ public final class CinemaCommand {
 		this.feedback = new Feedback(plugin);
 	}
 
+	private int vote(CommandContext<CommandSourceStack> context, boolean yes) {
+		if (context.getSource().getExecutor() instanceof Player player) {
+			plugin.getScreens().votes().vote(player, yes);
+		}
+		return Command.SINGLE_SUCCESS;
+	}
+
 	public LiteralCommandNode<CommandSourceStack> build() {
 		return Commands.literal("cinema")
 				.executes(this::menu)
-				.then(Commands.literal("vote").executes(c -> {
-					if (c.getSource().getExecutor() instanceof Player player) {
-						plugin.getScreens().votes().voteYes(player);
-					}
-					return Command.SINGLE_SUCCESS;
-				}))
+				.then(Commands.literal("vote").executes(c -> vote(c, true))
+						.then(Commands.literal("yes").executes(c -> vote(c, true)))
+						.then(Commands.literal("no").executes(c -> vote(c, false))))
 				.then(Commands.literal("reload").requires(this::admin).executes(this::reload))
 				.then(Commands.literal("status").requires(this::control).executes(this::status))
 				.then(Commands.literal("tools").requires(this::admin).executes(c -> tools(c, false))

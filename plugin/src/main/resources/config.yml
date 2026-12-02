@@ -19,10 +19,14 @@ sync:
 votes:
   # Players without rights can still change a server screen, if enough of those nearby agree
   enabled: true
-  # Share of the players who hear the screen (0.0 - 1.0) that must agree
+  # A vote passes when more than this share of the players who hear the screen (0.0 - 1.0) say yes:
+  # with 0.5 and two players watching, both must agree
   share: 0.5
   # Seconds a vote stays open
   seconds: 30
+  # On server screens that two or more players watch, skipping, clearing and playing something at once go to
+  # a vote even for players with absolutecinema.control (admins never vote). Adding to the queue never does
+  shared-screens: true
 
 screens:
   # Players learn about screens within this many blocks

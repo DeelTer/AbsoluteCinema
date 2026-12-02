@@ -148,6 +148,12 @@ if (project.hasProperty("paperAddress")) {
         if (project.hasProperty("testVideo")) {
             vmArg "-Dcinema.test.video=${project.testVideo}"
         }
+        if (project.hasProperty("testLive")) {
+            vmArg "-Dcinema.test.live=${project.testLive}"
+        }
+        if (project.hasProperty("testLinks")) {
+            vmArg "-Dcinema.test.links=${project.testLinks}"
+        }
         if (project.hasProperty("testSamples")) {
             vmArg "-Dcinema.test.samples=${project.testSamples}"
         }

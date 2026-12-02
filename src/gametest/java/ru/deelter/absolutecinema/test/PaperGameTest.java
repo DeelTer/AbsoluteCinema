@@ -44,6 +44,16 @@ public final class PaperGameTest implements FabricClientGameTest {
 					&& AbsoluteCinemaClient.link().decoder() != null, 120 * SECOND);
 			log("rtt " + AbsoluteCinemaClient.link().clock().rttNanos() / 1_000_000 + " ms, decoder "
 					+ AbsoluteCinemaClient.link().decoder());
+			String live = System.getProperty("cinema.test.live");
+			if (live != null) {
+				liveScenario(context, live);
+				return;
+			}
+			String links = System.getProperty("cinema.test.links");
+			if (links != null) {
+				linksScenario(context, links.split(","));
+				return;
+			}
 
 			step("build a wall and a screen on it");
 			command(context, "gamerule doDaylightCycle false");
@@ -229,6 +239,59 @@ public final class PaperGameTest implements FabricClientGameTest {
 			throw new AssertionError("still playing after leaving: " + outputs + " outputs, " + processes + " ffmpeg");
 		}
 		step("done");
+	}
+
+	/** A live stream from a link: the server relays it, the client plays the relay's playlist and moves on. */
+	private static void liveScenario(ClientGameTestContext context, String link) {
+		step("live stream " + link);
+		command(context, "tp @s 0 -60 0 180 0");
+		command(context, "fill -6 -60 -6 6 -52 -6 minecraft:smooth_stone");
+		command(context, "cinema screen remove live");
+		context.waitTicks(10);
+		command(context, "cinema screen create live 4 2.25");
+		ClientScreen screen = waitScreen(context, s -> "live".equals(s.info.name()), 10 * SECOND, "screen live");
+		command(context, "cinema play live " + link);
+		context.waitFor(mc -> screen.media != null, 180 * SECOND);
+		log("media " + screen.media);
+		if (!screen.media.live()) {
+			throw new AssertionError("not taken as a live stream: " + screen.media);
+		}
+		context.waitFor(mc -> screen.phase == Phase.PLAYING && screen.player() != null
+				&& screen.player().position() > 0, 90 * SECOND);
+		long first = context.computeOnClient(mc -> screen.player().position());
+		context.waitTicks(6 * SECOND);
+		long later = context.computeOnClient(mc -> screen.player().position());
+		log("live position " + first / 1_000_000 + " -> " + later / 1_000_000 + " ms, error "
+				+ context.computeOnClient(mc -> String.valueOf(screen.player().error())));
+		context.takeScreenshot("cinema-live");
+		if (later - first < 3_000_000_000L) {
+			throw new AssertionError("the live stream does not play: " + first + " -> " + later);
+		}
+		command(context, "cinema screen remove live");
+		context.waitTicks(SECOND);
+	}
+
+	/** Each link in turn on one screen: it must import, show a picture and play a few seconds. */
+	private static void linksScenario(ClientGameTestContext context, String[] links) {
+		command(context, "tp @s 0 -60 0 180 0");
+		command(context, "fill -6 -60 -6 6 -52 -6 minecraft:smooth_stone");
+		command(context, "cinema screen remove links");
+		context.waitTicks(10);
+		command(context, "cinema screen create links 4 2.25");
+		ClientScreen screen = waitScreen(context, s -> "links".equals(s.info.name()), 10 * SECOND, "screen links");
+		int index = 0;
+		for (String link : links) {
+			step("link " + link);
+			Object before = screen.media;
+			command(context, "cinema play links " + link.strip());
+			context.waitFor(mc -> screen.media != null && screen.media != before, 240 * SECOND);
+			log("media " + screen.media);
+			context.waitFor(mc -> screen.phase == Phase.PLAYING && screen.player() != null
+					&& screen.player().position() > 2_000_000_000L, 90 * SECOND);
+			context.takeScreenshot("cinema-link-" + index++);
+		}
+		command(context, "cinema screen remove links");
+		context.waitTicks(SECOND);
 	}
 
 	private static ClientScreen waitScreen(ClientGameTestContext context, Predicate<ClientScreen> which, int ticks,

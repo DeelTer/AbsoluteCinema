@@ -296,8 +296,18 @@ public final class MediaImporter implements AutoCloseable {
 					spotifyTrack = spotify.resolve(source.target());
 					target = SpotifyResolver.searchTarget(spotifyTrack, settings.spotifySearch());
 				}
-				YtDlp.Result result = ytDlp.download(target, work, audioOnly, settings,
-						progress -> report(source, ScreenStatus.DOWNLOADING, (float) progress));
+				YtDlp.Result result;
+				try {
+					result = ytDlp.download(target, work, audioOnly, settings,
+							progress -> report(source, ScreenStatus.DOWNLOADING, (float) progress));
+				} catch (IOException e) {
+					if (source.kind() != MediaSource.Kind.TWITTER || e.getMessage() == null
+							|| !e.getMessage().contains("No video could be found")) {
+						throw e;
+					}
+					// a post with photos only: they become a slideshow
+					result = tweetPhotos(source, work, ffmpeg, settings);
+				}
 				report(source, ScreenStatus.CONVERTING, 0);
 				Ffmpeg.Probe probe = ffmpeg.probe(result.media());
 				if (!probe.audio() && !probe.video()) {
@@ -354,6 +364,76 @@ public final class MediaImporter implements AutoCloseable {
 		} finally {
 			deleteTree(work);
 		}
+	}
+
+	private static final int MAX_PHOTOS = 10;
+
+	/**
+	 * The photos of a post on X, which yt-dlp doesn't take, as a slideshow. The post is read through the public
+	 * FxTwitter API (no account needed), and only pictures on X's own image host are fetched.
+	 */
+	private YtDlp.Result tweetPhotos(MediaSource source, Path work, Ffmpeg ffmpeg, ImportSettings settings)
+			throws IOException {
+		String id = source.target().substring(source.target().lastIndexOf('/') + 1);
+		if (!id.matches("\\d{1,25}")) {
+			throw new IOException("not a post on X");
+		}
+		Path page = work.resolve("post.json");
+		safeHttp.download(URI.create("https://api.fxtwitter.com/status/" + id), page, 2L << 20, Duration.ofSeconds(30));
+		JsonObject tweet;
+		JsonArray photos;
+		try {
+			tweet = com.google.gson.JsonParser.parseString(Files.readString(page)).getAsJsonObject()
+					.getAsJsonObject("tweet");
+			JsonObject mediaJson = tweet == null ? null : tweet.getAsJsonObject("media");
+			photos = mediaJson == null ? null : mediaJson.getAsJsonArray("photos");
+		} catch (RuntimeException e) {
+			throw new IOException("the post on X can't be read");
+		}
+		if (tweet == null || photos == null || photos.isEmpty()) {
+			throw new IOException("the post on X has no video or photos");
+		}
+		List<Path> pictures = new ArrayList<>();
+		for (JsonElement photo : photos) {
+			if (pictures.size() >= MAX_PHOTOS) {
+				break;
+			}
+			try {
+				URI url = URI.create(photo.getAsJsonObject().get("url").getAsString());
+				if (!"https".equals(url.getScheme()) || !"pbs.twimg.com".equals(url.getHost())
+						|| url.getRawPath() == null || !url.getRawPath().matches("/media/[A-Za-z0-9_-]{1,40}\\.(jpg|png|webp)")) {
+					continue;
+				}
+				// "large" is at most 2048 px: plenty for a screen, a fraction of "orig"
+				Path picture = work.resolve("photo-" + pictures.size() + ".img");
+				safeHttp.download(URI.create("https://pbs.twimg.com" + url.getRawPath() + "?name=large"), picture,
+						16L << 20, Duration.ofSeconds(60));
+				pictures.add(picture);
+				report(source, ScreenStatus.DOWNLOADING, (float) pictures.size() / Math.min(photos.size(), MAX_PHOTOS));
+			} catch (RuntimeException e) {
+				logger.debug("Skipping a photo of {}: {}", source.key(), e.getMessage());
+			}
+		}
+		if (pictures.isEmpty()) {
+			throw new IOException("the post on X has no video or photos");
+		}
+		report(source, ScreenStatus.CONVERTING, 0);
+		Path out = work.resolve("media.mp4");
+		int each = Math.max(4, settings.imageSeconds() / pictures.size());
+		if (pictures.size() == 1) {
+			ffmpeg.stillVideo(pictures.getFirst(), out, settings.maxHeight(), settings.imageSeconds(), pictureMusic());
+		} else {
+			ffmpeg.slideshow(pictures, out, settings.maxHeight(), each, pictureMusic());
+		}
+		JsonObject info = new JsonObject();
+		String text = string(tweet, "text", "")
+				.replaceAll("https?://t\\.co/\\S+", "")
+				.replaceAll("\\s+", " ").strip();
+		info.addProperty("title", text.isBlank() ? source.kind().label() : text);
+		if (tweet.get("author") instanceof JsonObject author) {
+			info.addProperty("uploader", string(author, "name", string(author, "screen_name", "")));
+		}
+		return new YtDlp.Result(out, pictures.getFirst(), info);
 	}
 
 	private MediaEntry pngCover(MediaEntry entry) {

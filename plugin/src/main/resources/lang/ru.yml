@@ -55,6 +55,8 @@ messages:
   window-created: "<!i><#FFD700>Кино <#C7B9A6>» Ваш экран перед вами. ПКМ по нему — меню. ПКМ по полоске под ним — взять, колесо — ближе/дальше, Ctrl + колесо — ширина"
   cooldown: "<!i><#EA4B3C>Кино <#C7A6AB>» Подождите <#EA4B3C><seconds> <#C7A6AB>с перед следующей ссылкой"
   vote-started: "<!i><#FFD700>Кино <#C7B9A6>» <#FFD700><player> <#C7B9A6>хочет <#FFD700><action><#C7B9A6>. Нужно голосов: <#FFD700><need> <#C7B9A6>за <seconds> с <yes><#FFD700>[Да]</yes>"
+  vote-open: "<!i><#FFD700>Кино <#C7B9A6>» <#FFD700><player> <#C7B9A6>хочет <#FFD700><action><#C7B9A6>. Нужно голосов «за»: <#FFD700><need> <#C7B9A6>за <seconds> с <yes><#7BD88F><b>[Да]</b></yes> <no><#EA4B3C><b>[Нет]</b></no>"
+  vote-counted-no: "<!i><#FFD700>Кино <#C7B9A6>» Голос «против» учтён. За: <#FFD700><yes>/<need>"
   vote-counted: "<!i><#FFD700>Кино <#C7B9A6>» Голос учтён: <#FFD700><yes>/<need>"
   vote-passed: "<!i><#FFD700>Кино <#C7B9A6>» Голосование прошло: <#FFD700><action>"
   vote-failed: "<!i><#EA4B3C>Кино <#C7A6AB>» Голосов не хватило, ничего не меняется"
