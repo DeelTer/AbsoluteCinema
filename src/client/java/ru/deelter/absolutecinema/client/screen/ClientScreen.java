@@ -70,6 +70,8 @@ public final class ClientScreen {
 	/** The other language failed to download: the original plays until the media changes. */
 	boolean audioTrackFailed;
 	MediaPlayer player;
+	/** Its sound's share now, eased: below 1 while another screen has your attention. */
+	float duck = 1F;
 	boolean readySent;
 	int ticksToReport;
 
@@ -112,6 +114,11 @@ public final class ClientScreen {
 	/** Language of the sound in another language that plays, null for the original. */
 	public String audioTrack() {
 		return audioTrack;
+	}
+
+	/** Its sound's share now: below 1 while another screen has your attention. */
+	public float duck() {
+		return duck;
 	}
 
 	/** The download of the sound in another language, or null. */

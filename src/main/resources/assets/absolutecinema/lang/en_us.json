@@ -93,6 +93,8 @@
   "absolutecinema.config.audio_language.tip": "For YouTube videos dubbed into several languages. \"As in game\" follows the game's language. If that language is missing (or the server didn't download it), the original plays",
   "absolutecinema.config.audio_language.auto": "As in game",
   "absolutecinema.config.audio_language.original": "Original",
+  "absolutecinema.config.focus_quieter": "Other screens quieter, %",
+  "absolutecinema.config.focus_quieter.tip": "How much quieter the other screens get while you look at one (it stays yours until you look at another or walk out of its sound). Immersion makes them quieter by its own percent too, silent at 100 %",
   "absolutecinema.config.timeline": "Timeline under the screen",
   "absolutecinema.config.timeline.near": "When near",
   "absolutecinema.config.timeline.looking": "When looking",

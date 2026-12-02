@@ -21,6 +21,11 @@ public final class Immersion {
 	private Immersion() {
 	}
 
+	/** How immersed the view is now, 0..1, eased. */
+	public static float level() {
+		return level;
+	}
+
 	/** Once a client tick. */
 	public static void tick(Minecraft mc, boolean watching) {
 		float target = watching ? Math.clamp(ClientConfig.get().immersion, 0, 100) / 100F : 0F;

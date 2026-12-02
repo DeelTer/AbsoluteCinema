@@ -93,6 +93,8 @@
   "absolutecinema.config.audio_language.tip": "Для видео с YouTube с озвучкой на нескольких языках. «Как в игре» берёт язык игры. Если нужного языка нет (или сервер его не скачал), играет оригинал",
   "absolutecinema.config.audio_language.auto": "Как в игре",
   "absolutecinema.config.audio_language.original": "Оригинал",
+  "absolutecinema.config.focus_quieter": "Тише другие экраны, %",
+  "absolutecinema.config.focus_quieter.tip": "Насколько тише остальные экраны, пока смотришь на один (он остаётся «твоим», пока не посмотришь на другой или не уйдёшь от его звука). Погружение делает их тише ещё и на свой процент, при 100 % — тишина",
   "absolutecinema.config.timeline": "Таймлайн под экраном",
   "absolutecinema.config.timeline.near": "Когда рядом",
   "absolutecinema.config.timeline.looking": "Когда смотрю",

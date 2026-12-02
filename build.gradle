@@ -151,6 +151,9 @@ if (project.hasProperty("paperAddress")) {
         if (project.hasProperty("testLive")) {
             vmArg "-Dcinema.test.live=${project.testLive}"
         }
+        if (project.hasProperty("testFocus")) {
+            vmArg "-Dcinema.test.focus=true"
+        }
         if (project.hasProperty("testDub")) {
             vmArg "-Dcinema.test.dub=${project.testDub}"
         }

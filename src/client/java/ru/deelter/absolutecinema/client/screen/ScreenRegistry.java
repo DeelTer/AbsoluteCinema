@@ -317,6 +317,8 @@ public final class ScreenRegistry {
 			}
 		}
 
+		attend(mc, eye, config);
+
 		boolean watching = false;
 		for (ClientScreen screen : active) {
 			// inside the sound's reach of something that plays
@@ -414,10 +416,44 @@ public final class ScreenRegistry {
 		screen.player.sync(timeline.positionAt(serverNow), paused, playAt);
 	}
 
+	/** The screen that has your attention: the last one looked at, until another is or you leave its sound. */
+	private UUID attended;
+
+	/**
+	 * Screens stand close together (players hang small ones next to the big one): the one you look at keeps its
+	 * sound, the others get {@code focusQuieter} percent quieter, and with immersion on, quieter by that percent
+	 * too, down to silence at 100 %. Mirrors of the watched screen count as it.
+	 */
+	private void attend(Minecraft mc, Vec3 eye, ClientConfig config) {
+		Vec3 look = mc.player.getViewVector(1F);
+		for (ClientScreen screen : screens.values()) {
+			if (screen.media != null && screen.phase != Phase.IDLE && screen.hit(eye, look, 128) != null) {
+				attended = screen.info.mirrorOf() != null && screens.containsKey(screen.info.mirrorOf())
+						? screen.info.mirrorOf() : screen.info.id();
+				break;
+			}
+		}
+		ClientScreen focus = attended == null ? null : screens.get(attended);
+		if (focus == null || focus.media == null || focus.phase == Phase.IDLE
+				|| focus.center().distanceTo(eye) > focus.info.hearRadius()) {
+			attended = null;
+			focus = null;
+		}
+		float quieter = focus == null ? 0F
+				: Math.max(config.focusQuieter / 100F, ru.deelter.absolutecinema.client.Immersion.level());
+		for (ClientScreen screen : screens.values()) {
+			boolean mine = focus == null || screen == focus || attended.equals(screen.info.mirrorOf());
+			float target = mine ? 1F : 1F - quieter;
+			// about half a second either way, no jump
+			screen.duck = target > screen.duck ? Math.min(target, screen.duck + 0.1F)
+					: Math.max(target, screen.duck - 0.1F);
+		}
+	}
+
 	private void volume(ClientScreen screen, Vec3 eye, float master, ClientConfig config) {
 		ScreenInfo info = screen.info;
 		float base = master * info.volume() * config.volume / 100F
-				* config.screenVolumes.getOrDefault(info.id().toString(), 100) / 100F;
+				* config.screenVolumes.getOrDefault(info.id().toString(), 100) / 100F * screen.duck;
 		double distance = Math.sqrt(screen.center().distanceToSqr(eye));
 		float reference = Math.max(1F, Math.max(info.width(), info.height()) / 2F);
 		if (config.spatialAudio) {

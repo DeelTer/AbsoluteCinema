@@ -49,6 +49,10 @@ public final class PaperGameTest implements FabricClientGameTest {
 				liveScenario(context, live);
 				return;
 			}
+			if (System.getProperty("cinema.test.focus") != null) {
+				focusScenario(context);
+				return;
+			}
 			String dub = System.getProperty("cinema.test.dub");
 			if (dub != null) {
 				dubScenario(context, dub);
@@ -273,6 +277,54 @@ public final class PaperGameTest implements FabricClientGameTest {
 			throw new AssertionError("the live stream does not play: " + first + " -> " + later);
 		}
 		command(context, "cinema screen remove live");
+		context.waitTicks(SECOND);
+	}
+
+	/** Two screens side by side: the one looked at keeps its sound, the other gets quieter, silent with immersion. */
+	private static void focusScenario(ClientGameTestContext context) {
+		step("look at one of two screens");
+		var config = ru.deelter.absolutecinema.client.config.ClientConfig.get();
+		command(context, "tp @s 0 -60 0 180 0");
+		command(context, "fill -12 -60 -6 12 -52 -6 minecraft:smooth_stone");
+		command(context, "cinema screen remove left");
+		command(context, "cinema screen remove right");
+		context.waitTicks(10);
+		command(context, "tp @s -4 -58 -4 180 0");
+		command(context, "cinema screen create left 2 1.125");
+		command(context, "tp @s 4 -58 -4 180 0");
+		command(context, "cinema screen create right 2 1.125");
+		ClientScreen left = waitScreen(context, s -> "left".equals(s.info.name()), 10 * SECOND, "screen left");
+		ClientScreen right = waitScreen(context, s -> "right".equals(s.info.name()), 10 * SECOND, "screen right");
+		command(context, "cinema play left " + VIDEO);
+		command(context, "cinema play right " + VIDEO);
+		context.waitFor(mc -> left.phase == Phase.PLAYING && right.phase == Phase.PLAYING, 180 * SECOND);
+		// stand between them and look at the left one
+		command(context, "tp @s 0 -59 0 180 0");
+		context.waitTicks(5);
+		context.runOnClient(mc -> mc.player.lookAt(net.minecraft.commands.arguments.EntityAnchorArgument.Anchor.EYES,
+				left.center()));
+		context.waitTicks(2 * SECOND);
+		float[] ducks = context.computeOnClient(mc -> new float[]{left.duck(), right.duck()});
+		log("looking at the left one: left " + ducks[0] + ", right " + ducks[1]);
+		if (ducks[0] < 0.99F || Math.abs(ducks[1] - (1F - config.focusQuieter / 100F)) > 0.02F) {
+			throw new AssertionError("the other screen is not quieter: " + ducks[0] + " / " + ducks[1]);
+		}
+		context.runOnClient(mc -> mc.player.setXRot(80F));
+		context.waitTicks(SECOND);
+		if (context.computeOnClient(mc -> right.duck()) > 0.5F) {
+			throw new AssertionError("looking away let go of the screen");
+		}
+		step("immersion silences the other");
+		context.runOnClient(mc -> config.immersion = 100);
+		context.waitTicks(3 * SECOND);
+		float silent = context.computeOnClient(mc -> right.duck());
+		log("with immersion 100 %: right " + silent);
+		context.runOnClient(mc -> config.immersion = 0);
+		if (silent > 0.01F) {
+			throw new AssertionError("immersion does not silence the other screen: " + silent);
+		}
+		command(context, "cinema screen remove left");
+		command(context, "cinema screen remove right");
 		context.waitTicks(SECOND);
 	}
 

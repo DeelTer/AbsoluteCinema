@@ -36,6 +36,9 @@ final class ConfigScreen {
 		playback.addEntry(entry.startIntSlider(text("immersion"), config.immersion, 0, 100)
 				.setDefaultValue(defaults.immersion).setTooltip(tip("immersion"))
 				.setSaveConsumer(v -> config.immersion = v).build());
+		playback.addEntry(entry.startIntSlider(text("focus_quieter"), config.focusQuieter, 0, 100)
+				.setDefaultValue(defaults.focusQuieter).setTooltip(tip("focus_quieter"))
+				.setSaveConsumer(v -> config.focusQuieter = v).build());
 		playback.addEntry(entry.startIntSlider(text("preload_distance"), config.preloadDistance, 8, 256)
 				.setDefaultValue(defaults.preloadDistance).setSaveConsumer(v -> config.preloadDistance = v).build());
 		playback.addEntry(entry.startBooleanToggle(text("spatial_audio"), config.spatialAudio)

@@ -70,6 +70,11 @@ public final class ClientConfig {
 	 * "original" always the video's own, or a code like "ru" or "en". Missing languages fall back to the original.
 	 */
 	public String audioLanguage = "auto";
+	/**
+	 * Percent the other screens get quieter by while you look at one; it stays the screen you watch until you look
+	 * at another or walk out of its sound. Immersion makes them quieter still, by its own percent.
+	 */
+	public int focusQuieter = 60;
 	/** Where FFmpeg comes from: "auto" (its own site, the server if that fails), "direct" or "server". */
 	public String ffmpegSource = "auto";
 	/** Use an FFmpeg already on this computer (on PATH) instead of downloading one. */
@@ -190,6 +195,7 @@ public final class ClientConfig {
 		playDistance = Math.clamp(playDistance, 8, 256);
 		preloadDistance = Math.clamp(preloadDistance, 8, 256);
 		immersion = Math.clamp(immersion, 0, 100);
+		focusQuieter = Math.clamp(focusQuieter, 0, 100);
 		beatSaberOffsetMs = Math.clamp(beatSaberOffsetMs, -500, 500);
 		if (audioGlow == null) {
 			audioGlow = AudioGlow.GLOW;
