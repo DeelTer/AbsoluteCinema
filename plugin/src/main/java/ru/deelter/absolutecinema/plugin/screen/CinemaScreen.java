@@ -74,6 +74,11 @@ public final class CinemaScreen {
 	/** What is being loaded, to drop a load that finishes after something else was asked for. */
 	private long loadTicket;
 	private final Deque<String> queue = new ArrayDeque<>();
+	/**
+	 * Who queued each link, oldest first, while the server runs (a restart forgets: those items are nobody's).
+	 * May hold more than the queue does: {@link #queuedBy(String)} trims it to what is still queued.
+	 */
+	private final java.util.Map<String, java.util.List<UUID>> owners = new java.util.HashMap<>();
 	private final Map<UUID, Viewer> viewers = new HashMap<>();
 	/** Position the screen was saved at, to resume after a restart. */
 	private long resumeNanos;
@@ -119,6 +124,49 @@ public final class CinemaScreen {
 
 	public long positionNanos(long now) {
 		return timeline.positionAt(now);
+	}
+
+	void addOwner(String link, UUID player) {
+		if (player != null) {
+			owners.computeIfAbsent(link, k -> new java.util.ArrayList<>()).add(player);
+		}
+	}
+
+	/** Who queued the copies of a link still in the queue: played ones went first, so the oldest names go. */
+	java.util.List<UUID> queuedBy(String link) {
+		java.util.List<UUID> list = owners.get(link);
+		if (list == null) {
+			return java.util.List.of();
+		}
+		long copies = queue.stream().filter(link::equals).count();
+		while (list.size() > copies) {
+			list.removeFirst();
+		}
+		if (list.isEmpty()) {
+			owners.remove(link);
+		}
+		return list;
+	}
+
+	/** How many queued items this player put there. */
+	int queuedBy(UUID player) {
+		int count = 0;
+		for (String link : java.util.List.copyOf(owners.keySet())) {
+			for (UUID owner : queuedBy(link)) {
+				if (owner.equals(player)) {
+					count++;
+				}
+			}
+		}
+		return count;
+	}
+
+	/** A copy of the link was taken out by this player (theirs if they had one). */
+	void dropOwner(String link, UUID player) {
+		java.util.List<UUID> list = owners.get(link);
+		if (list != null && !list.remove(player) && !list.isEmpty()) {
+			list.removeFirst();
+		}
 	}
 
 	Viewer viewer(UUID player) {

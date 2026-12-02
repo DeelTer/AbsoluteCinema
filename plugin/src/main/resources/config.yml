@@ -27,6 +27,10 @@ votes:
   # On server screens that two or more players watch, skipping, clearing and playing something at once go to
   # a vote even for players with absolutecinema.control (admins never vote). Adding to the queue never does
   shared-screens: true
+  # On server screens, how many queued videos one player may have at a time (a playlist adds only up to that),
+  # so nobody takes the whole queue. While others watch, players also remove only their own videos and can't
+  # reorder the queue. Admins have no limit. 0 = no limit
+  queue-per-player: 15
 
 screens:
   # Players learn about screens within this many blocks

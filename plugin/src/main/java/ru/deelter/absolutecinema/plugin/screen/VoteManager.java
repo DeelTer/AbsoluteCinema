@@ -48,15 +48,23 @@ public final class VoteManager {
 
 	private static final class Vote {
 		final Proposal proposal;
+		final UUID starter;
+		/** What played when it started: "next" or "pause" must not hit something that came on since. */
+		final int generation;
 		final Set<UUID> yes = new HashSet<>();
 		final Set<UUID> no = new HashSet<>();
 		final long deadline;
 
-		Vote(Proposal proposal, long deadline) {
+		Vote(Proposal proposal, UUID starter, int generation, long deadline) {
 			this.proposal = proposal;
+			this.starter = starter;
+			this.generation = generation;
 			this.deadline = deadline;
 		}
 	}
+
+	/** Who started a vote that failed, per screen, until when they may start another there: no chat flood. */
+	private final Map<UUID, Map<UUID, Long>> refused = new HashMap<>();
 
 	private final CinemaPlugin plugin;
 	private final ScreenManager screens;
@@ -103,7 +111,14 @@ public final class VoteManager {
 			}
 			return;
 		}
-		Vote vote = new Vote(proposal, ScreenManager.now() + seconds() * 1_000_000_000L);
+		long now = ScreenManager.now();
+		Long until = refused.getOrDefault(screen.getId(), Map.of()).get(player.getUniqueId());
+		if (until != null && now < until) {
+			screens.tell(player, "vote-wait", "seconds", String.valueOf((until - now) / 1_000_000_000L + 1));
+			return;
+		}
+		Vote vote = new Vote(proposal, player.getUniqueId(), screen.getGeneration(),
+				now + seconds() * 1_000_000_000L);
 		votes.put(screen.getId(), vote);
 		vote.yes.add(player.getUniqueId());
 		if (!check(screen, vote)) {
@@ -149,11 +164,10 @@ public final class VoteManager {
 		vote.yes.retainAll(present);
 		vote.no.retainAll(present);
 		int needed = needed(screen);
-		if (vote.no.size() > present.size() - needed) {
-			votes.remove(screen.getId());
-			for (Player player : screens.audience(screen)) {
-				screens.tell(player, "vote-failed");
-			}
+		boolean stale = vote.generation != screen.getGeneration()
+				&& vote.proposal.action() != Proposal.PLAY && vote.proposal.action() != Protocol.ACTION_STOP;
+		if (stale || vote.no.size() > present.size() - needed) {
+			fail(screen, vote);
 			return true;
 		}
 		if (vote.yes.size() < needed) {
@@ -163,8 +177,20 @@ public final class VoteManager {
 		for (Player player : screens.audience(screen)) {
 			screens.tell(player, "vote-passed", "action", plugin.getLang().getRaw(vote.proposal.key(), player));
 		}
-		screens.carryOut(screen, vote.proposal);
+		screens.carryOut(screen, vote.proposal, vote.starter);
 		return true;
+	}
+
+	private void fail(CinemaScreen screen, Vote vote) {
+		votes.remove(screen.getId());
+		// twice the voting time before the same player may ask again at this screen
+		long until = ScreenManager.now() + 2 * seconds() * 1_000_000_000L;
+		Map<UUID, Long> byScreen = refused.computeIfAbsent(screen.getId(), id -> new HashMap<>());
+		byScreen.values().removeIf(time -> time < ScreenManager.now());
+		byScreen.put(vote.starter, until);
+		for (Player player : screens.audience(screen)) {
+			screens.tell(player, "vote-failed");
+		}
 	}
 
 	private void announce(CinemaScreen screen, Player starter, Vote vote, List<Player> audience) {
@@ -195,16 +221,14 @@ public final class VoteManager {
 				continue;
 			}
 			if (now > entry.getValue().deadline) {
-				votes.remove(entry.getKey());
-				for (Player player : screens.audience(screen)) {
-					screens.tell(player, "vote-failed");
-				}
+				fail(screen, entry.getValue());
 			}
 		}
 	}
 
 	void forget(UUID screen) {
 		votes.remove(screen);
+		refused.remove(screen);
 	}
 
 	static List<Player> online(Set<UUID> ids) {

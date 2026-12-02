@@ -381,12 +381,31 @@ public final class ScreenManager {
 	}
 
 	public boolean enqueue(CinemaScreen screen, String input) {
+		return enqueue(screen, input, null);
+	}
+
+	/** @param owner who asked, null for admins' commands and the server */
+	boolean enqueue(CinemaScreen screen, String input, UUID owner) {
 		if (screen.getQueue().size() >= 100) {
 			return false;
 		}
 		screen.getQueue().addLast(input);
+		screen.addOwner(input, owner);
 		save(screen);
 		return true;
+	}
+
+	/**
+	 * How many more items a player may add to a server screen's queue: {@code votes.queue-per-player} of their
+	 * own at a time, so one player (or one playlist) can't take the whole queue. No limit for admins, on players'
+	 * own screens, or with 0.
+	 */
+	private int queueAllowance(Player player, CinemaScreen screen) {
+		int limit = plugin.getConfig().getInt("votes.queue-per-player", 15);
+		if (limit <= 0 || screen.personal() || player.hasPermission("absolutecinema.admin")) {
+			return Integer.MAX_VALUE;
+		}
+		return Math.max(0, limit - screen.queuedBy(player.getUniqueId()));
 	}
 
 	public void pause(CinemaScreen screen) {
@@ -614,7 +633,9 @@ public final class ScreenManager {
 			return;
 		}
 		CinemaScreen.Viewer viewer = screen.viewer(player.getUniqueId());
-		viewer.positionNanos = Math.max(0, positionNanos);
+		// whatever a client claims stays on the timeline: no overflow when carried forward
+		long duration = screen.getMedia() == null ? 0 : screen.getMedia().durationNanos();
+		viewer.positionNanos = Math.clamp(positionNanos, 0, duration > 0 ? duration : 7L * 24 * 3600 * 1_000_000_000L);
 		viewer.positionAtNanos = now();
 		viewer.lastHeardNanos = viewer.positionAtNanos;
 	}
@@ -866,16 +887,24 @@ public final class ScreenManager {
 							tell(player, "failed", "reason", cause.getMessage() == null ? "?" : cause.getMessage());
 							return;
 						}
-						List<String> take = found.subList(0, Math.min(found.size(),
+						int allowance = queueAllowance(player, screen);
+						if (allowance <= 0) {
+							tell(player, "queue-own-limit", "count",
+									String.valueOf(plugin.getConfig().getInt("votes.queue-per-player", 15)));
+							return;
+						}
+						List<String> take = found.subList(0, Math.min(Math.min(found.size(), allowance),
 								Math.max(0, 100 - screen.getQueue().size())));
 						if (playNow) {
 							// play now: the playlist goes in front of what was queued, and its first video starts
 							for (int i = take.size() - 1; i >= 0; i--) {
 								screen.getQueue().addFirst(take.get(i));
 							}
+							take.forEach(link -> screen.addOwner(link, player.getUniqueId()));
 							skip(screen);
 						} else {
 							screen.getQueue().addAll(take);
+							take.forEach(link -> screen.addOwner(link, player.getUniqueId()));
 						}
 						save(screen);
 						tell(player, "playlist-queued", "count", String.valueOf(take.size()), "name", screen.getName());
@@ -889,9 +918,14 @@ public final class ScreenManager {
 			tell(player, "source-invalid");
 			return;
 		}
+		if (queue && screen.getMedia() != null && queueAllowance(player, screen) <= 0) {
+			tell(player, "queue-own-limit", "count",
+					String.valueOf(plugin.getConfig().getInt("votes.queue-per-player", 15)));
+			return;
+		}
 		lastImport.put(player.getUniqueId(), now);
 		if (queue && screen.getMedia() != null) {
-			if (enqueue(screen, input)) {
+			if (enqueue(screen, input, player.getUniqueId())) {
 				tell(player, "queued", "name", screen.getName(), "position", String.valueOf(screen.getQueue().size()));
 			} else {
 				tell(player, "queue-full");
@@ -914,7 +948,7 @@ public final class ScreenManager {
 	}
 
 	/** Does what a vote decided. */
-	void carryOut(CinemaScreen screen, VoteManager.Proposal proposal) {
+	void carryOut(CinemaScreen screen, VoteManager.Proposal proposal, UUID starter) {
 		switch (proposal.action()) {
 			case Protocol.ACTION_PAUSE -> pause(screen);
 			case Protocol.ACTION_RESUME -> resume(screen);
@@ -930,7 +964,7 @@ public final class ScreenManager {
 					return;
 				}
 				if (proposal.queue() && screen.getMedia() != null) {
-					enqueue(screen, proposal.link());
+					enqueue(screen, proposal.link(), starter);
 				} else {
 					play(screen, source, null);
 				}
@@ -1486,7 +1520,17 @@ public final class ScreenManager {
 			clients.sendRaw(player, queueMessage(screen));
 			return;
 		}
+		if (sharedVote(player, screen)) {
+			// others watch: only your own items may go, and nobody jumps the queue (fair order); admins may
+			boolean own = screen.queuedBy(items.get(index)).contains(player.getUniqueId());
+			if (op != Protocol.QUEUE_REMOVE || !own) {
+				tell(player, op == Protocol.QUEUE_REMOVE ? "queue-not-yours" : "queue-no-reorder");
+				clients.sendRaw(player, queueMessage(screen));
+				return;
+			}
+		}
 		if (op == Protocol.QUEUE_REMOVE) {
+			screen.dropOwner(items.get(index), player.getUniqueId());
 			items.remove(index);
 		} else {
 			items.add(to, items.remove(index));
